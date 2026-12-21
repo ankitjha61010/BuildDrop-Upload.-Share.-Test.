@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Download, Loader2 } from 'lucide-react';
-import { getDirectDownloadUrl } from '../../services/driveApi';
+import { getDirectDownloadUrl } from '../../services/storageApi';
 import { useToast } from '../../context/ToastContext';
 import { VideoMetadata } from '../../types';
 

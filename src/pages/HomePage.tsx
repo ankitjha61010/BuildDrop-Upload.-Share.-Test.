@@ -7,7 +7,7 @@ import {
   Clock,
   QrCode,
 } from 'lucide-react';
-import { VideoUploader } from '../components/upload/VideoUploader';
+import { FileUploader } from '../components/upload/FileUploader';
 
 export const HomePage: React.FC = () => {
   const location = useLocation();
@@ -75,7 +75,7 @@ export const HomePage: React.FC = () => {
 
       {/* Uploader - front and center on the home page itself, no separate route to click through */}
       <section id="uploader" className="scroll-mt-20">
-        <VideoUploader />
+        <FileUploader />
       </section>
 
       {/* Feature Showcase Grid */}

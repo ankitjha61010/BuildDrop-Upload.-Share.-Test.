@@ -3,12 +3,12 @@ import { encodeFileId } from '../utils/urlSecurity';
 
 export class QRService {
   /**
-   * Generates public Watch URL without exposing any OAuth tokens or raw Drive IDs
+   * Generates public File Share URL without exposing any internal storage IDs
    */
-  public getWatchUrl(videoId: string): string {
+  public getFileUrl(fileId: string): string {
     const origin = window.location.origin;
-    const secureToken = encodeFileId(videoId);
-    return `${origin}/watch/${encodeURIComponent(secureToken)}`;
+    const secureToken = encodeFileId(fileId);
+    return `${origin}/file/${encodeURIComponent(secureToken)}`;
   }
 
   /**
@@ -34,7 +34,7 @@ export class QRService {
   /**
    * Triggers browser download for generated QR code image
    */
-  public downloadQRImage(dataUrl: string, filename: string = 'vidsetu-watch-qr.png'): void {
+  public downloadQRImage(dataUrl: string, filename: string = 'builddrop-file-qr.png'): void {
     const a = document.createElement('a');
     a.href = dataUrl;
     a.download = filename;

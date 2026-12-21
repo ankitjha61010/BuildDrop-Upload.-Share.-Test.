@@ -89,7 +89,7 @@ export default async (req: Request) => {
     if (typeof bundleVersion === 'string') updates.builddrop_bundle_version = bundleVersion.slice(0, 50);
     if (typeof buildNumber === 'string') updates.builddrop_build_number = buildNumber.slice(0, 50);
     if (typeof description === 'string') {
-      updates.builddrop_description = description.trim() ? description.trim().slice(0, 90) : undefined;
+      updates.builddrop_description = description.trim() ? description.trim().slice(0, 30000) : undefined;
     }
 
     if (uploadType === 'PRIVATE' || uploadType === 'NORMAL') {

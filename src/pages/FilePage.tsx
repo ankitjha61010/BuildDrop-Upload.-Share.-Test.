@@ -1,13 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
-import { driveApi, getDirectDownloadUrl } from '../services/driveApi';
+import { storageApi, getDirectDownloadUrl } from '../services/storageApi';
 import { useToast } from '../context/ToastContext';
 import { expirationService } from '../services/expirationService';
 import { qrService } from '../services/qrService';
 import { decodeFileId } from '../utils/urlSecurity';
 import { VideoPlayer } from '../components/player/VideoPlayer';
-import { ExpiredVideo } from '../components/player/ExpiredVideo';
+import { ExpiredFile } from '../components/player/ExpiredFile';
 import { LoadingState } from '../components/common/LoadingState';
 import { ErrorState } from '../components/common/ErrorState';
 import { CopyLinkButton } from '../components/common/CopyLinkButton';
@@ -29,8 +29,9 @@ import {
   Archive,
 } from 'lucide-react';
 
-export const WatchPage: React.FC = () => {
-  const { videoId } = useParams<{ videoId: string }>();
+export const FilePage: React.FC = () => {
+  const { fileId, videoId } = useParams<{ fileId?: string; videoId?: string }>();
+  const routeFileId = fileId || videoId;
   const { showToast } = useToast();
   const [video, setVideo] = useState<VideoMetadata | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -41,26 +42,26 @@ export const WatchPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!videoId) {
+    if (!routeFileId) {
       setError('Invalid or missing file ID.');
       setIsLoading(false);
       return;
     }
 
-    const realFileId = decodeFileId(videoId);
+    const realFileId = decodeFileId(routeFileId);
 
     const loadVideo = async () => {
       setIsLoading(true);
       setError(null);
       try {
-        const meta = await driveApi.getVideoMetadata(realFileId);
+        const meta = await storageApi.getVideoMetadata(realFileId);
         setVideo(meta);
 
         // If appIcon is missing, re-check metadata after 2.5s in case background extraction was processing
         if (!meta.appIcon) {
           setTimeout(async () => {
             try {
-              const freshMeta = await driveApi.getVideoMetadata(realFileId);
+              const freshMeta = await storageApi.getVideoMetadata(realFileId);
               if (freshMeta.appIcon) {
                 setVideo(freshMeta);
               }
@@ -74,7 +75,7 @@ export const WatchPage: React.FC = () => {
           setIsExpired(true);
         }
       } catch (err: any) {
-        console.error('Watch video error:', err);
+        console.error('File load error:', err);
         setError(err.message || 'Unable to locate or download file.');
       } finally {
         setIsLoading(false);
@@ -82,7 +83,7 @@ export const WatchPage: React.FC = () => {
     };
 
     loadVideo();
-  }, [videoId]);
+  }, [routeFileId]);
 
   if (isLoading) {
     return (
@@ -97,7 +98,7 @@ export const WatchPage: React.FC = () => {
   }
 
   if (isExpired) {
-    return <ExpiredVideo videoTitle={video?.name} expiredAt={video?.expiresAt} reason={downloadReason} />;
+    return <ExpiredFile fileTitle={video?.name} expiredAt={video?.expiresAt} reason={downloadReason} />;
   }
 
   if (error || !video) {
@@ -113,7 +114,7 @@ export const WatchPage: React.FC = () => {
     );
   }
 
-  const watchUrl = qrService.getWatchUrl(video.id);
+  const shareUrl = qrService.getFileUrl(video.id);
 
   // File type detection
   const fileName = video.originalFileName || video.name || '';
@@ -146,7 +147,7 @@ export const WatchPage: React.FC = () => {
     }
     try {
       setIsDeleting(true);
-      await driveApi.consumeTemporaryDownload(video.driveFileId);
+      await storageApi.consumeTemporaryDownload(video.driveFileId);
       showToast('File Deleted', 'The file has been permanently deleted.', 'success');
       window.location.href = '/';
     } catch (e: any) {
@@ -229,7 +230,7 @@ export const WatchPage: React.FC = () => {
               </div>
 
               {/* Title & App Metadata */}
-              <div className="flex-1 min-w-0 space-y-3">
+              <div className="flex-1 min-w-0 w-full space-y-3">
                 <div>
                   <h2 className="text-xl sm:text-2xl font-bold text-white truncate" title={cleanAppName}>
                     {cleanAppName}
@@ -267,7 +268,9 @@ export const WatchPage: React.FC = () => {
                 {video.description && (
                   <div className="pt-3 border-t border-slate-800/80 text-left">
                     <span className="text-[11px] text-slate-400 block mb-1">Description</span>
-                    <p className="text-sm text-slate-200 leading-relaxed">{video.description}</p>
+                    <p className="text-sm text-slate-200 leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] max-h-80 overflow-y-auto">
+                      {video.description}
+                    </p>
                   </div>
                 )}
               </div>
@@ -284,7 +287,7 @@ export const WatchPage: React.FC = () => {
                 </span>
                 <div className="p-3.5 bg-white rounded-2xl border border-slate-200 shadow-xl flex items-center justify-center">
                   <QRCodeSVG
-                    value={watchUrl}
+                    value={shareUrl}
                     size={175}
                     level="H"
                     includeMargin={false}
@@ -302,8 +305,8 @@ export const WatchPage: React.FC = () => {
                     Public Share Link
                   </label>
                   <div className="bg-[#090c13] border border-slate-800 rounded-xl px-3.5 py-2.5 flex items-center justify-between font-mono text-xs sm:text-sm text-slate-300 gap-2">
-                    <span className="truncate select-all">{watchUrl}</span>
-                    <CopyLinkButton url={watchUrl} variant="icon" />
+                    <span className="truncate select-all">{shareUrl}</span>
+                    <CopyLinkButton url={shareUrl} variant="icon" />
                   </div>
                 </div>
 

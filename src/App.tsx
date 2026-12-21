@@ -5,7 +5,7 @@ import { ToastContainer } from './components/common/Toast';
 import { Header } from './components/layout/Header';
 import { MobileNavigation } from './components/layout/MobileNavigation';
 import { HomePage } from './pages/HomePage';
-import { WatchPage } from './pages/WatchPage';
+import { FilePage } from './pages/FilePage';
 import { NotFoundPage } from './pages/NotFoundPage';
 
 import { PrivacyPolicyPage } from './pages/PrivacyPolicyPage';
@@ -67,7 +67,8 @@ export const App: React.FC = () => {
               <Routes>
                 <Route path="/" element={<HomePage />} />
                 <Route path="/upload" element={<Navigate to="/#uploader" replace />} />
-                <Route path="/watch/:videoId" element={<WatchPage />} />
+                <Route path="/file/:fileId" element={<FilePage />} />
+                <Route path="/watch/:fileId" element={<FilePage />} />
                 <Route path="/admin/list" element={<AdminListPage />} />
                 <Route path="/admin/login" element={<AdminLoginPage />} />
                 <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />

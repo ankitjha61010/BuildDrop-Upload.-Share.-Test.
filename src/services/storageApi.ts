@@ -2,7 +2,7 @@ import { VideoMetadata } from '../types';
 import { isVideoFile as isVideoFileType } from '../utils/fileType';
 import { getOrCreateUserId } from '../utils/userId';
 
-const STORAGE_KEY_LOCAL_METAS = 'vidsetu_local_video_metas';
+const STORAGE_KEY_LOCAL_METAS = 'builddrop_local_file_metas';
 
 export const getUploadsFolderName = (): string => {
   return ((import.meta as any).env?.VITE_UPLOADS_FOLDER_NAME || 'BuildDrop_Uploads').trim();
@@ -261,4 +261,4 @@ export class StorageApiService {
   }
 }
 
-export const driveApi = new StorageApiService();
+export const storageApi = new StorageApiService();

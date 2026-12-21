@@ -19,13 +19,13 @@ export const QRModal: React.FC<QRModalProps> = ({
 }) => {
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
-  const watchUrl = qrService.getWatchUrl(videoId);
+  const fileUrl = qrService.getFileUrl(videoId);
 
   useEffect(() => {
     if (isOpen && videoId) {
       setLoading(true);
       qrService
-        .generateQRDataUrl(watchUrl)
+        .generateQRDataUrl(fileUrl)
         .then((url) => {
           setQrDataUrl(url);
           setLoading(false);
@@ -35,13 +35,13 @@ export const QRModal: React.FC<QRModalProps> = ({
           setLoading(false);
         });
     }
-  }, [isOpen, videoId, watchUrl]);
+  }, [isOpen, videoId, fileUrl]);
 
   if (!isOpen) return null;
 
   const handleDownloadQR = () => {
     if (qrDataUrl) {
-      qrService.downloadQRImage(qrDataUrl, `vidsetu-qr-${videoId}.png`);
+      qrService.downloadQRImage(qrDataUrl, `builddrop-qr-${videoId}.png`);
     }
   };
 
@@ -58,7 +58,7 @@ export const QRModal: React.FC<QRModalProps> = ({
               <QrCode className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-lg font-bold text-white">Scan & Watch</h3>
+              <h3 className="text-lg font-bold text-white">Scan & Download</h3>
               <p className="text-xs text-slate-400 truncate max-w-[240px]">
                 {videoTitle || 'Scan to view on mobile'}
               </p>
@@ -83,23 +83,23 @@ export const QRModal: React.FC<QRModalProps> = ({
             <div className="p-4 bg-white rounded-2xl shadow-xl flex items-center justify-center">
               <img
                 src={qrDataUrl}
-                alt="Watch Video QR Code"
+                alt="File Share QR Code"
                 className="w-56 h-56 object-contain rounded-lg"
               />
             </div>
           )}
 
           <div className="mt-4 text-center px-4">
-            <p className="text-xs text-slate-400 mb-1">Direct Watch Link</p>
+            <p className="text-xs text-slate-400 mb-1">Direct File Link</p>
             <p className="text-xs font-mono text-indigo-300 bg-slate-800/80 px-3 py-1.5 rounded-lg border border-slate-700/60 truncate max-w-xs select-all">
-              {watchUrl}
+              {fileUrl}
             </p>
           </div>
         </div>
 
         {/* Action Buttons */}
         <div className="grid grid-cols-2 gap-3 pt-2">
-          <CopyLinkButton url={watchUrl} className="w-full text-xs" />
+          <CopyLinkButton url={fileUrl} className="w-full text-xs" />
           <button
             onClick={handleDownloadQR}
             disabled={loading || !qrDataUrl}

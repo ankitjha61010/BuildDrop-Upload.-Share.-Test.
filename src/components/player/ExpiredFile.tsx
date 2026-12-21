@@ -2,13 +2,13 @@ import React from 'react';
 import { Clock, ArrowLeft, UploadCloud, CheckCircle2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
-interface ExpiredVideoProps {
-  videoTitle?: string;
+interface ExpiredFileProps {
+  fileTitle?: string;
   expiredAt?: number;
   reason?: 'downloaded' | 'expired';
 }
 
-export const ExpiredVideo: React.FC<ExpiredVideoProps> = ({ videoTitle, expiredAt, reason = 'expired' }) => {
+export const ExpiredFile: React.FC<ExpiredFileProps> = ({ fileTitle, expiredAt, reason = 'expired' }) => {
   const isDownloaded = reason === 'downloaded';
 
   return (
@@ -30,12 +30,12 @@ export const ExpiredVideo: React.FC<ExpiredVideoProps> = ({ videoTitle, expiredA
       <p className="text-sm text-slate-300 leading-relaxed max-w-md mx-auto mb-6">
         {isDownloaded ? (
           <>
-            The file {videoTitle ? <strong className="text-white font-semibold">"{videoTitle}"</strong> : 'transfer'} was already downloaded. As a security measure, the file was automatically removed from cloud storage and this link is now permanently expired. Please generate a new transfer link to share again.
+            The file {fileTitle ? <strong className="text-white font-semibold">"{fileTitle}"</strong> : 'transfer'} was already downloaded. As a security measure, the file was automatically removed from cloud storage and this link is now permanently expired. Please generate a new transfer link to share again.
           </>
         ) : (
           <>
-            {videoTitle ? (
-              <>The link period for <strong className="text-white font-semibold">"{videoTitle}"</strong> has ended.</>
+            {fileTitle ? (
+              <>The link period for <strong className="text-white font-semibold">"{fileTitle}"</strong> has ended.</>
             ) : (
               'This file transfer session has ended.'
             )}{' '}

@@ -1,4 +1,4 @@
-import { driveApi, fetchJson, normalizeAppIconUrl } from './driveApi';
+import { storageApi, fetchJson, normalizeAppIconUrl } from './storageApi';
 import { UploadProgressInfo, VideoMetadata, UploadStatus } from '../types';
 import { TransferSpeedTracker } from '../utils/transferSpeed';
 import { getOrCreateUserId } from '../utils/userId';
@@ -474,7 +474,7 @@ export class ResumableUploader {
       description: appProps.builddrop_description || this.description,
     };
 
-    driveApi.cacheVideoMetadata(videoMeta);
+    storageApi.cacheVideoMetadata(videoMeta);
     return videoMeta;
   }
 

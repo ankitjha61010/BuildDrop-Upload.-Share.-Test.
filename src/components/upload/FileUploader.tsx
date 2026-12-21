@@ -7,7 +7,7 @@ import { qrService } from '../../services/qrService';
 import { CopyLinkButton } from '../common/CopyLinkButton';
 import { QRModal } from '../common/QRModal';
 import { FileCategory, formatFileSize, getFileTypeMeta, isIpaFile, isAndroidPackageFile, parseAppMetadataFromFilename } from '../../utils/fileType';
-import { driveApi, normalizeAppIconUrl } from '../../services/driveApi';
+import { storageApi, normalizeAppIconUrl } from '../../services/storageApi';
 import { getOrCreateUserId } from '../../utils/userId';
 import {
   UploadCloud,
@@ -23,13 +23,13 @@ import {
   Clock,
 } from 'lucide-react';
 
-interface VideoUploaderProps {
+interface FileUploaderProps {
   targetFolder?: string;
   showTargetFolderDropdown?: boolean;
-  onUploadComplete?: (video: VideoMetadata) => void;
+  onUploadComplete?: (file: VideoMetadata) => void;
 }
 
-export const VideoUploader: React.FC<VideoUploaderProps> = ({ targetFolder, showTargetFolderDropdown, onUploadComplete }) => {
+export const FileUploader: React.FC<FileUploaderProps> = ({ targetFolder, showTargetFolderDropdown, onUploadComplete }) => {
   const { showToast } = useToast();
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -49,7 +49,7 @@ export const VideoUploader: React.FC<VideoUploaderProps> = ({ targetFolder, show
 
   const loadRecentUploads = async () => {
     const currentUserId = getOrCreateUserId();
-    const cache = driveApi.getLocalMetadataCache();
+    const cache = storageApi.getLocalMetadataCache();
     const list = Object.values(cache)
       .filter((item): item is VideoMetadata => Boolean(item && item.id && item.name && (!item.userId || item.userId === currentUserId)))
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
@@ -61,19 +61,19 @@ export const VideoUploader: React.FC<VideoUploaderProps> = ({ targetFolder, show
         const normalizedIcon = normalizeAppIconUrl(item.appIcon);
         if (normalizedIcon !== item.appIcon) {
           const healed = { ...item, appIcon: normalizedIcon };
-          driveApi.cacheVideoMetadata(healed as VideoMetadata);
+          storageApi.cacheVideoMetadata(healed as VideoMetadata);
           return healed;
         }
         return item;
       });
     setRecentUploads(list);
 
-    // Verify recent builds against Drive metadata and purge any non-existent/deleted files from cache
+    // Verify recent builds against storage metadata and purge any non-existent/deleted files from cache
     for (const item of list) {
       try {
         const res = await fetch(`/api/get-metadata?id=${encodeURIComponent(item.id)}`);
         if (res.status === 404) {
-          driveApi.removeCachedMetadata(item.id);
+          storageApi.removeCachedMetadata(item.id);
           setRecentUploads((prev) => prev.filter((i) => i.id !== item.id));
         }
       } catch { }
@@ -89,27 +89,27 @@ export const VideoUploader: React.FC<VideoUploaderProps> = ({ targetFolder, show
       return;
     }
     try {
-      await driveApi.consumeTemporaryDownload(fileId);
-      driveApi.removeCachedMetadata(fileId);
-      showToast('Build Deleted', `"${fileName}" has been deleted from cloud storage and cache.`, 'info');
+      await storageApi.consumeTemporaryDownload(fileId);
+      storageApi.removeCachedMetadata(fileId);
+      showToast('File Deleted', `"${fileName}" has been deleted from cloud storage and cache.`, 'info');
       loadRecentUploads();
     } catch (err: any) {
-      driveApi.removeCachedMetadata(fileId);
-      showToast('Build Removed', `"${fileName}" removed from list.`, 'info');
+      storageApi.removeCachedMetadata(fileId);
+      showToast('File Removed', `"${fileName}" removed from list.`, 'info');
       loadRecentUploads();
     }
   };
 
   const handleClearAllHistory = () => {
-    const cache = driveApi.getLocalMetadataCache();
-    Object.keys(cache).forEach((id) => driveApi.removeCachedMetadata(id));
+    const cache = storageApi.getLocalMetadataCache();
+    Object.keys(cache).forEach((id) => storageApi.removeCachedMetadata(id));
     setRecentUploads([]);
     showToast('Cache Cleared', 'All local recent uploads history cleared.', 'info');
   };
 
   const handleCopyRecentLink = (fileId: string) => {
-    const watchUrl = qrService.getWatchUrl(fileId);
-    navigator.clipboard.writeText(watchUrl);
+    const shareUrl = qrService.getFileUrl(fileId);
+    navigator.clipboard.writeText(shareUrl);
     showToast('Link Copied', 'Share link copied to clipboard!', 'success');
   };
 
@@ -338,7 +338,7 @@ export const VideoUploader: React.FC<VideoUploaderProps> = ({ targetFolder, show
     loadRecentUploads();
   };
 
-  const watchUrl = uploadedVideo ? qrService.getWatchUrl(uploadedVideo.id) : '';
+  const shareUrl = uploadedVideo ? qrService.getFileUrl(uploadedVideo.id) : '';
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
@@ -383,7 +383,9 @@ export const VideoUploader: React.FC<VideoUploaderProps> = ({ targetFolder, show
           {uploadedVideo.description && (
             <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 max-w-xl mx-auto mb-6 text-left">
               <span className="text-xs text-slate-400 font-medium block mb-1">Description:</span>
-              <p className="text-sm text-slate-200">{uploadedVideo.description}</p>
+              <p className="text-sm text-slate-200 whitespace-pre-wrap break-words [overflow-wrap:anywhere] max-h-64 overflow-y-auto">
+                {uploadedVideo.description}
+              </p>
             </div>
           )}
 
@@ -393,13 +395,13 @@ export const VideoUploader: React.FC<VideoUploaderProps> = ({ targetFolder, show
               <span className="text-xs text-slate-400 font-medium">Share Link:</span>
             </div>
             <p className="text-xs sm:text-sm font-mono text-indigo-300 bg-black/40 p-3 rounded-xl border border-slate-800 break-all select-all">
-              {watchUrl}
+              {shareUrl}
             </p>
           </div>
 
           {/* Action Buttons */}
           <div className="flex flex-wrap items-center justify-center gap-3">
-            <CopyLinkButton url={watchUrl} label="Copy Share Link" className="px-6 py-3" />
+            <CopyLinkButton url={shareUrl} label="Copy Share Link" className="px-6 py-3" />
 
             <button
               onClick={() => setIsQRModalOpen(true)}
@@ -623,7 +625,7 @@ export const VideoUploader: React.FC<VideoUploaderProps> = ({ targetFolder, show
                   placeholder="Add a note about this file - what it is, what changed, or anything the recipient should know"
                   rows={4}
                   maxLength={30000}
-                  className="w-full px-3.5 py-2.5 bg-[#090c13] border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition-all resize-none disabled:opacity-50"
+                  className="w-full px-3.5 py-2.5 bg-[#090c13] border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition-all resize-y break-words [overflow-wrap:anywhere] disabled:opacity-50"
                 />
                 <p className="text-right text-[10px] text-slate-500 mt-1">{description.length}/30000</p>
               </div>
@@ -756,7 +758,7 @@ export const VideoUploader: React.FC<VideoUploaderProps> = ({ targetFolder, show
                     </button>
 
                     <a
-                      href={qrService.getWatchUrl(item.id)}
+                      href={qrService.getFileUrl(item.id)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition-colors"

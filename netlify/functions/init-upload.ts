@@ -7,6 +7,7 @@ import {
   getB2Auth,
   resolveB2Bucket,
   b2UploadSmallFile,
+  writeSidecarMetadata,
 } from '../lib/b2Auth';
 
 const MAX_FILE_SIZE_BYTES = 12 * 1024 * 1024 * 1024; // 12 GB
@@ -106,7 +107,15 @@ export default async (req: Request) => {
   if (typeof bundleId === 'string' && bundleId) fileInfo.builddrop_bundle_id = bundleId.slice(0, 100);
   if (typeof bundleVersion === 'string' && bundleVersion) fileInfo.builddrop_bundle_version = bundleVersion.slice(0, 50);
   if (typeof buildNumber === 'string' && buildNumber) fileInfo.builddrop_build_number = buildNumber.slice(0, 50);
-  if (typeof description === 'string' && description.trim()) fileInfo.builddrop_description = description.trim().slice(0, 90);
+  if (typeof description === 'string' && description.trim()) {
+    const trimmedDesc = description.trim().slice(0, 30000);
+    // Store full description (up to 30,000 chars) in metadata.json sidecar to avoid B2's 7,000-byte fileInfo limit
+    await writeSidecarMetadata(auth, bucket.bucketId, buildPrefix, {
+      builddrop_description: trimmedDesc,
+    }).catch((err) => {
+      console.warn('[InitUpload] Failed to write description sidecar:', err);
+    });
+  }
 
   // Upload base64 app icon into the same build folder in B2
   if (typeof appIcon === 'string' && appIcon) {

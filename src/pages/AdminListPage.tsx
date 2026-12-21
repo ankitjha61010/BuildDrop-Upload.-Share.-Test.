@@ -20,11 +20,11 @@ import {
 } from 'lucide-react';
 import { useToast } from '../context/ToastContext';
 import { checkIsAdminAuthenticated, clearAdminAuthentication, AdminLoginPage } from './AdminLoginPage';
-import { VideoUploader } from '../components/upload/VideoUploader';
+import { FileUploader } from '../components/upload/FileUploader';
 import { LoadingState } from '../components/common/LoadingState';
 import { formatFileSize, parseAppMetadataFromFilename } from '../utils/fileType';
 import { encodeFileId } from '../utils/urlSecurity';
-import { driveApi } from '../services/driveApi';
+import { storageApi } from '../services/storageApi';
 import { ResumableUploader } from '../services/resumableUpload';
 
 interface AdminFileItem {
@@ -214,7 +214,7 @@ export const AdminListPage: React.FC = () => {
         const newBuildMeta = await uploader.start();
 
         // Delete old build file from Drive
-        await driveApi.consumeTemporaryDownload(editingFile.id).catch(() => { });
+        await storageApi.consumeTemporaryDownload(editingFile.id).catch(() => { });
         targetFileId = newBuildMeta.id;
       }
 
@@ -275,7 +275,7 @@ export const AdminListPage: React.FC = () => {
 
     setDeletingId(file.id);
     try {
-      await driveApi.consumeTemporaryDownload(file.id);
+      await storageApi.consumeTemporaryDownload(file.id);
       showToast('File Deleted', `"${file.name}" was permanently removed.`, 'success');
       setFiles((prev) => prev.filter((f) => f.id !== file.id));
     } catch (err: any) {
@@ -495,7 +495,7 @@ export const AdminListPage: React.FC = () => {
                   {/* Actions */}
                   <div className="flex items-center gap-2 w-full sm:w-auto justify-end border-t sm:border-t-0 pt-3 sm:pt-0 border-slate-800">
                     <Link
-                      to={`/watch/${encodeFileId(file.id)}`}
+                      to={`/file/${encodeFileId(file.id)}`}
                       target="_blank"
                       className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors"
                     >
@@ -544,7 +544,7 @@ export const AdminListPage: React.FC = () => {
               </button>
             </div>
 
-            <VideoUploader
+            <FileUploader
               targetFolder="Private_BuildDrop_Uploads"
               showTargetFolderDropdown={true}
               onUploadComplete={() => {

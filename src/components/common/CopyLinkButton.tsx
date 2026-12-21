@@ -57,9 +57,9 @@ export const CopyLinkButton: React.FC<CopyLinkButtonProps> = ({
     return (
       <button
         onClick={handleCopy}
-        title={copied ? 'Copied!' : 'Copy Watch Link'}
+        title={copied ? 'Copied!' : 'Copy Share Link'}
         className={`p-2 rounded-xl text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-700 border border-slate-700/60 transition-all ${className}`}
-        aria-label="Copy Watch Link"
+        aria-label="Copy Share Link"
       >
         {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
       </button>

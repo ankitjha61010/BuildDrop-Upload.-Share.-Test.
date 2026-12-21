@@ -64,7 +64,9 @@ export default async (request: Request, context: Context) => {
 
   try {
     const url = new URL(request.url);
-    const rawToken = url.pathname.split('/watch/')[1] || '';
+    const rawToken = url.pathname.startsWith('/file/')
+      ? url.pathname.slice('/file/'.length)
+      : url.pathname.split('/watch/')[1] || '';
     const fileId = decodeFileId(decodeURIComponent(rawToken));
     if (!fileId) return response;
 
@@ -83,7 +85,8 @@ export default async (request: Request, context: Context) => {
       const baseName = file.fileName.split('/').pop() || 'Shared Build';
       const appName = props.builddrop_app_name || props.original_name || baseName;
       title = `${appName} — BuildDrop`;
-      description = props.builddrop_description || `Download "${appName}" - shared via BuildDrop.`;
+      const rawDesc = props.builddrop_description || `Download "${appName}" - shared via BuildDrop.`;
+      description = rawDesc.length > 200 ? `${rawDesc.slice(0, 197)}...` : rawDesc;
     }
 
     let html = await response.text();
@@ -113,5 +116,5 @@ export default async (request: Request, context: Context) => {
 };
 
 export const config: Config = {
-  path: '/watch/*',
+  path: ['/file/*', '/watch/*'],
 };
