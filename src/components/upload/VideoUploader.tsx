@@ -315,7 +315,7 @@ export const VideoUploader: React.FC<VideoUploaderProps> = ({ targetFolder, show
         const title = isStorageFull ? 'Cloud Storage Full' : 'Upload Error';
         const msg = isStorageFull
           ? 'Cloud storage space is currently full. Please wait a few moments while expired builds auto-cleanup, or try again later.'
-          : (err.message || 'Failed to upload to Google Drive.');
+          : (err.message || 'Failed to upload to Backblaze B2.');
         showToast(title, msg, 'error', 8000);
       }
     }

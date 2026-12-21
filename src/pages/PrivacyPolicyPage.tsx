@@ -32,7 +32,7 @@ export const PrivacyPolicyPage: React.FC = () => {
               1. Overview & Architecture
             </h2>
             <p>
-              BuildDrop ("we", "our", or "the application") is a file sharing and video streaming platform. BuildDrop does not own, run, or operate any custom backend database or intermediate media server for file content. All uploaded video and file data is stored exclusively in the operator's Google Drive account, via a small server-side proxy that mediates every upload, download, and library listing.
+              BuildDrop ("we", "our", or "the application") is a file sharing and video streaming platform. BuildDrop does not own, run, or operate any custom backend database or intermediate media server for file content. All uploaded video and file data is stored exclusively in the operator's Backblaze B2 bucket, via a small server-side proxy that mediates every upload, download, and library listing.
             </p>
           </section>
 
@@ -42,7 +42,7 @@ export const PrivacyPolicyPage: React.FC = () => {
               2. No Account or Sign-In Required
             </h2>
             <p>
-              BuildDrop does not require visitors - whether uploading or downloading a file - to sign in with Google or create any account. We collect no visitor profile, email, or Google identity of any kind. Uploads and downloads are handled entirely by a server-side credential that belongs to the site operator, never to the person using the site.
+              BuildDrop does not require visitors - whether uploading or downloading a file - to sign in or create any account. We collect no visitor profile, email, or personal identity of any kind. Uploads and downloads are handled entirely by a server-side credential that belongs to the site operator, never to the person using the site.
             </p>
           </section>
 
@@ -52,26 +52,17 @@ export const PrivacyPolicyPage: React.FC = () => {
               3. Data Retention & Third-Party Sharing
             </h2>
             <p>
-              <strong>We never store, log, track, or share your files, or any personal identifiers, on any external third-party server.</strong> The operator's Google credentials never leave our own server infrastructure and are never sent to, or accessible from, any visitor's browser. Uploaded files are shared "anyone with the link" on Google Drive and are sent solely to and from Google's official Drive API endpoints over HTTPS. Temporary shares are automatically deleted from Drive after download or after their stated expiration window.
+              <strong>We never store, log, track, or share your files, or any personal identifiers, on any external third-party server.</strong> The operator's Backblaze B2 credentials never leave our own server infrastructure and are never sent to, or accessible from, any visitor's browser. Uploaded files are stored in a private Backblaze B2 bucket and are transferred over HTTPS. Temporary shares are automatically deleted from Backblaze B2 after download or after their stated expiration window.
             </p>
           </section>
 
           <section className="space-y-3">
             <h2 className="text-lg font-bold text-white flex items-center gap-2">
               <Shield className="w-4 h-4 text-indigo-400" />
-              4. Google API Services User Data Policy Compliance
+              4. Backblaze B2 Storage & Security
             </h2>
             <p>
-              BuildDrop's use and transfer to any other app of information received from Google APIs adheres to the{' '}
-              <a
-                href="https://developers.google.com/terms/api-services-user-data-policy"
-                target="_blank"
-                rel="noreferrer"
-                className="text-indigo-400 hover:underline font-semibold"
-              >
-                Google API Services User Data Policy
-              </a>
-              , including the Limited Use requirements.
+              BuildDrop uses Backblaze B2 Cloud Storage for encrypted, durable file storage and direct high-speed transfers. Access to stored builds is mediated through BuildDrop's server-side functions.
             </p>
           </section>
 

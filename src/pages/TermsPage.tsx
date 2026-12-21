@@ -34,9 +34,9 @@ export const TermsPage: React.FC = () => {
           </section>
 
           <section className="space-y-3">
-            <h2 className="text-lg font-bold text-white">2. User Content & Google Drive Storage</h2>
+            <h2 className="text-lg font-bold text-white">2. User Content & Backblaze B2 Storage</h2>
             <p>
-              You retain full ownership of all video files stored in or shared via your personal Google Drive account. You are responsible for ensuring that your content complies with applicable copyright laws and Google's Terms of Service.
+              You retain ownership of all files and builds uploaded via BuildDrop. You are responsible for ensuring that your content complies with applicable copyright laws and Backblaze's Terms of Service.
             </p>
           </section>
 

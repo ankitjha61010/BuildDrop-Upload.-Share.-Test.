@@ -1,14 +1,16 @@
-// Starts a Google Drive resumable upload session using the site owner's own refresh token, so
-// the person uploading (who may be a friend with no Google account of their own) never has to
-// sign in. The browser then PUTs the file's bytes directly to the session URL this returns -
-// Drive resumable session URLs are self-authorizing (no Authorization header needed on the PUT
-// requests that follow), so multi-GB file bytes never have to pass through this function.
+// Initializes a direct-to-Backblaze-B2 upload session (single-part for <= 8 MB, or
+// B2 Large File multi-part for > 8 MB up to 12 GB) using the site owner's B2 credentials.
+// The browser uploads file bytes directly to Backblaze B2's uploadUrl so multi-GB files
+// never pass through Netlify Functions.
 import type { Config } from '@netlify/functions';
-import { getDriveAccessToken } from '../lib/googleDriveAuth';
+import {
+  getB2Auth,
+  resolveB2Bucket,
+  b2UploadSmallFile,
+} from '../lib/b2Auth';
 
-const DRIVE_API = 'https://www.googleapis.com/drive/v3';
-const DRIVE_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
 const MAX_FILE_SIZE_BYTES = 12 * 1024 * 1024 * 1024; // 12 GB
+const CHUNK_SIZE = 8 * 1024 * 1024; // 8 MB (must be >= 5 MB for B2 large file parts)
 const EXPIRATION_DURATION_MS = 12 * 24 * 60 * 60 * 1000; // 12 days
 
 function getUploadsFolderName(requestedName?: string): string {
@@ -18,113 +20,9 @@ function getUploadsFolderName(requestedName?: string): string {
   return (process.env.VITE_UPLOADS_FOLDER_NAME || 'BuildDrop_Uploads').trim();
 }
 
-// Finds (or creates) the target shared uploads folder in the owner's own Drive.
-async function resolveUploadsFolderId(token: string, targetFolderName?: string): Promise<string> {
-  const folderName = getUploadsFolderName(targetFolderName);
-
-  // If requesting standard folder and DRIVE_UPLOADS_FOLDER_ID is set, use fixed ID
-  const fixedId = (process.env.DRIVE_UPLOADS_FOLDER_ID || '').trim();
-  if (fixedId && folderName === getUploadsFolderName()) return fixedId;
-
-  const q = `name = '${folderName}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
-  const searchRes = await fetch(
-    `${DRIVE_API}/files?q=${encodeURIComponent(q)}&fields=files(id,name)&spaces=drive&supportsAllDrives=true&includeItemsFromAllDrives=true`,
-    { headers: { Authorization: `Bearer ${token}` } }
-  );
-  if (searchRes.ok) {
-    const data = await searchRes.json();
-    if (data.files?.length > 0) return data.files[0].id;
-  }
-
-  const createRes = await fetch(`${DRIVE_API}/files?supportsAllDrives=true`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      name: folderName,
-      mimeType: 'application/vnd.google-apps.folder',
-      description: `BuildDrop shared storage folder (${folderName})`,
-    }),
-  });
-  if (!createRes.ok) {
-    throw new Error(`Failed to create uploads folder "${folderName}": ${createRes.status} ${await createRes.text()}`);
-  }
-  const created = await createRes.json();
-  return created.id;
-}
-
-// Helper to find or create a subfolder inside a parent folder
-async function findOrCreateSubfolder(token: string, parentFolderId: string, folderName: string): Promise<string> {
-  const q = `'${parentFolderId}' in parents and name = '${folderName}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
-  const searchRes = await fetch(
-    `${DRIVE_API}/files?q=${encodeURIComponent(q)}&fields=files(id,name)&spaces=drive&supportsAllDrives=true&includeItemsFromAllDrives=true`,
-    { headers: { Authorization: `Bearer ${token}` } }
-  );
-  if (searchRes.ok) {
-    const data = await searchRes.json();
-    if (data.files?.length > 0) return data.files[0].id;
-  }
-
-  const createRes = await fetch(`${DRIVE_API}/files?supportsAllDrives=true`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      name: folderName,
-      mimeType: 'application/vnd.google-apps.folder',
-      parents: [parentFolderId],
-    }),
-  });
-  if (!createRes.ok) {
-    throw new Error(`Failed to create subfolder "${folderName}": ${createRes.status} ${await createRes.text()}`);
-  }
-  const created = await createRes.json();
-  return created.id;
-}
-
-// Upload base64 image data directly into the build folder in Drive
-async function uploadBase64IconToDrive(token: string, buildFolderId: string, base64Data: string): Promise<string | undefined> {
-  try {
-    const match = base64Data.match(/^data:(image\/\w+);base64,(.+)$/);
-    if (!match) return undefined;
-
-    const buffer = Buffer.from(match[2], 'base64');
-    const iconFileName = `icon_${Date.now()}.png`;
-
-    const createRes = await fetch(`${DRIVE_API}/files?supportsAllDrives=true`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: iconFileName,
-        mimeType: 'image/png',
-        parents: [buildFolderId],
-        description: `BuildDrop App Icon`,
-      }),
-    });
-
-    if (!createRes.ok) return undefined;
-    const created = await createRes.json();
-    const iconFileId = created.id;
-
-    await fetch(
-      `${DRIVE_UPLOAD_API}/files/${encodeURIComponent(iconFileId)}?uploadType=media&supportsAllDrives=true`,
-      {
-        method: 'PATCH',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'image/png' },
-        body: buffer,
-      }
-    );
-
-    // Make icon file publicly readable
-    await fetch(`${DRIVE_API}/files/${encodeURIComponent(iconFileId)}/permissions?supportsAllDrives=true`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ role: 'reader', type: 'anyone' }),
-    }).catch(() => { });
-
-    return `https://lh3.googleusercontent.com/d/${iconFileId}`;
-  } catch (err) {
-    console.error('Failed to upload base64 icon to Drive:', err);
-    return undefined;
-  }
+function sanitizePathSegment(value: string, fallback: string): string {
+  const cleaned = value.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/\.+/g, '.');
+  return cleaned || fallback;
 }
 
 export default async (req: Request) => {
@@ -132,7 +30,18 @@ export default async (req: Request) => {
     return new Response('Method Not Allowed', { status: 405 });
   }
 
-  let fileName: unknown, mimeType: unknown, fileSize: unknown, appName: unknown, bundleId: unknown, bundleVersion: unknown, buildNumber: unknown, appIcon: unknown, targetFolder: unknown, userId: unknown, description: unknown;
+  let fileName: unknown,
+    mimeType: unknown,
+    fileSize: unknown,
+    appName: unknown,
+    bundleId: unknown,
+    bundleVersion: unknown,
+    buildNumber: unknown,
+    appIcon: unknown,
+    targetFolder: unknown,
+    userId: unknown,
+    description: unknown;
+
   try {
     const body = await req.json();
     fileName = body?.fileName;
@@ -160,121 +69,165 @@ export default async (req: Request) => {
     return new Response('File exceeds the 12 GB maximum', { status: 413 });
   }
 
-  let token: string;
+  let auth;
+  let bucket;
   try {
-    token = await getDriveAccessToken();
-  } catch (err) {
-    console.error('Failed to mint Drive access token:', err);
-    return new Response('Server not configured', { status: 500 });
-  }
-
-  let rootFolderId: string;
-  try {
-    rootFolderId = await resolveUploadsFolderId(token, typeof targetFolder === 'string' ? targetFolder : undefined);
+    auth = await getB2Auth();
+    bucket = await resolveB2Bucket(auth);
   } catch (err: any) {
-    console.error('Failed to resolve uploads folder:', err);
-    return new Response('Failed to prepare storage folder', { status: 502 });
-  }
-
-  // Create nested user subfolder & build subfolder structure:
-  // BuildDrop_Uploads / {userId} / {buildId} /
-  const resolvedUserId = (typeof userId === 'string' && userId.trim()) ? userId.trim() : 'user_default';
-  let buildFolderId: string;
-  let userFolderId: string;
-  try {
-    userFolderId = await findOrCreateSubfolder(token, rootFolderId, resolvedUserId);
-    const buildFolderName = `build_${Date.now()}`;
-    buildFolderId = await findOrCreateSubfolder(token, userFolderId, buildFolderName);
-  } catch (err: any) {
-    console.error('Failed to create subfolders for upload:', err);
-    return new Response('Failed to prepare nested build folder', { status: 502 });
+    console.error('[InitUpload] Backblaze B2 auth/bucket error:', err);
+    return new Response(err?.message || 'Backblaze B2 not configured', { status: 500 });
   }
 
   const createdAt = Date.now();
   const expiresAt = createdAt + EXPIRATION_DURATION_MS;
+  const rootFolder = getUploadsFolderName(typeof targetFolder === 'string' ? targetFolder : undefined);
+  const resolvedUserId = sanitizePathSegment(
+    typeof userId === 'string' && userId.trim() ? userId.trim() : 'user_default',
+    'user_default'
+  );
+  const safeFileName = fileName.replace(/[/\\]/g, '_');
+  const buildPrefix = `${rootFolder}/${resolvedUserId}/build_${createdAt}/`;
+  const b2FileName = `${buildPrefix}${safeFileName}`;
   const resolvedMimeType = typeof mimeType === 'string' && mimeType ? mimeType : 'application/octet-stream';
   const uploadTypeStr = targetFolder === 'Private_BuildDrop_Uploads' ? 'PRIVATE' : 'NORMAL';
 
-  const propertiesRecord: Record<string, string> = {
+  // B2 fileInfo supports up to 10 keys. Keep within 10 keys.
+  const fileInfo: Record<string, string> = {
     vidsetu_created_at: createdAt.toString(),
-    original_name: fileName,
+    original_name: fileName.slice(0, 255),
     builddrop_upload_type: uploadTypeStr,
-    builddrop_user_folder_id: userFolderId,
-    builddrop_build_folder_id: buildFolderId,
   };
 
-  // Only set 12-day expiration timestamp if the upload is NORMAL
   if (uploadTypeStr === 'NORMAL') {
-    propertiesRecord.vidsetu_expires_at = expiresAt.toString();
+    fileInfo.vidsetu_expires_at = expiresAt.toString();
   }
+  if (typeof appName === 'string' && appName) fileInfo.builddrop_app_name = appName.slice(0, 100);
+  if (typeof bundleId === 'string' && bundleId) fileInfo.builddrop_bundle_id = bundleId.slice(0, 100);
+  if (typeof bundleVersion === 'string' && bundleVersion) fileInfo.builddrop_bundle_version = bundleVersion.slice(0, 50);
+  if (typeof buildNumber === 'string' && buildNumber) fileInfo.builddrop_build_number = buildNumber.slice(0, 50);
+  if (typeof description === 'string' && description.trim()) fileInfo.builddrop_description = description.trim().slice(0, 90);
 
-  if (typeof appName === 'string' && appName) propertiesRecord.builddrop_app_name = appName.slice(0, 100);
-  if (typeof bundleId === 'string' && bundleId) propertiesRecord.builddrop_bundle_id = bundleId.slice(0, 100);
-  if (typeof bundleVersion === 'string' && bundleVersion) propertiesRecord.builddrop_bundle_version = bundleVersion.slice(0, 50);
-  if (typeof buildNumber === 'string' && buildNumber) propertiesRecord.builddrop_build_number = buildNumber.slice(0, 50);
-  if (typeof description === 'string' && description.trim()) propertiesRecord.builddrop_description = description.trim().slice(0, 90);
-
-  // Handle app icon storage inside the build subfolder
+  // Upload base64 app icon into the same build folder in B2
   if (typeof appIcon === 'string' && appIcon) {
     if (appIcon.startsWith('data:image/')) {
-      const uploadedIconUrl = await uploadBase64IconToDrive(token, buildFolderId, appIcon);
-      if (uploadedIconUrl) {
-        propertiesRecord.builddrop_app_icon = uploadedIconUrl;
+      const match = appIcon.match(/^data:(image\/\w+);base64,(.+)$/);
+      if (match) {
+        try {
+          const iconBytes = new Uint8Array(Buffer.from(match[2], 'base64'));
+          const iconFileName = `${buildPrefix}icon_${createdAt}.png`;
+          const iconFile = await b2UploadSmallFile(auth, bucket.bucketId, iconFileName, match[1], iconBytes);
+          fileInfo.builddrop_app_icon = `/api/download-file?id=${iconFile.fileId}&inline=1`;
+        } catch (err) {
+          console.warn('[InitUpload] Failed to upload app icon to B2:', err);
+        }
       }
-    } else if (appIcon.length <= 120) {
-      propertiesRecord.builddrop_app_icon = appIcon;
+    } else if (appIcon.length <= 200) {
+      fileInfo.builddrop_app_icon = appIcon;
     }
   }
 
-  const metadata = {
-    name: fileName,
-    mimeType: resolvedMimeType,
-    parents: [buildFolderId],
-    description: `Uploaded via BuildDrop. Expires at ${new Date(expiresAt).toISOString()}`,
-    properties: propertiesRecord,
-  };
-
-  const sessionRes = await fetch(
-    `${DRIVE_UPLOAD_API}/files?uploadType=resumable&fields=id,name,size,mimeType,createdTime,thumbnailLink,webContentLink,webViewLink,properties`,
-    {
+  // Single-part upload for files <= CHUNK_SIZE (B2 large files require >= 2 parts of >= 5 MB)
+  if (fileSize <= CHUNK_SIZE) {
+    const urlRes = await fetch(`${auth.apiUrl}/b2api/v2/b2_get_upload_url`, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json; charset=UTF-8',
-        'X-Upload-Content-Type': resolvedMimeType,
-        'X-Upload-Content-Length': fileSize.toString(),
+        Authorization: auth.authorizationToken,
+        'Content-Type': 'application/json',
       },
-      body: JSON.stringify(metadata),
-    }
-  );
+      body: JSON.stringify({ bucketId: bucket.bucketId }),
+    });
 
-  if (!sessionRes.ok) {
-    const detail = await sessionRes.text().catch(() => '');
-    console.error('Drive resumable session create failed:', sessionRes.status, detail);
-    if (sessionRes.status === 403 || sessionRes.status === 507 || /quota|storage|space|exceeded/i.test(detail)) {
+    if (!urlRes.ok) {
+      const detail = await urlRes.text().catch(() => '');
+      console.error('[InitUpload] B2 get_upload_url failed:', urlRes.status, detail);
+      return Response.json(
+        { error: 'INIT_FAILED', message: `Failed to initialize Backblaze B2 upload: ${detail || urlRes.statusText}` },
+        { status: 502 }
+      );
+    }
+
+    const urlData = await urlRes.json();
+    return Response.json({
+      mode: 'single',
+      uploadUrl: urlData.uploadUrl,
+      uploadAuthToken: urlData.authorizationToken,
+      b2FileName,
+      fileInfo,
+    });
+  }
+
+  // Multi-part Large File upload for files > CHUNK_SIZE
+  const encodedFileInfo: Record<string, string> = {};
+  for (const [k, v] of Object.entries(fileInfo)) {
+    encodedFileInfo[k] = encodeURIComponent(v);
+  }
+
+  const startRes = await fetch(`${auth.apiUrl}/b2api/v2/b2_start_large_file`, {
+    method: 'POST',
+    headers: {
+      Authorization: auth.authorizationToken,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      bucketId: bucket.bucketId,
+      fileName: b2FileName,
+      contentType: resolvedMimeType,
+      fileInfo: encodedFileInfo,
+    }),
+  });
+
+  if (!startRes.ok) {
+    const detail = await startRes.text().catch(() => '');
+    console.error('[InitUpload] B2 start_large_file failed:', startRes.status, detail);
+    if (startRes.status === 403 || startRes.status === 507 || /cap_exceeded|storage|quota/i.test(detail)) {
       return Response.json(
         {
           error: 'STORAGE_FULL',
-          message: 'Google Drive storage space is currently full. Please wait a few moments while expired builds auto-cleanup, or try again later.',
+          message: 'Backblaze B2 storage cap reached. Please wait while expired builds clean up, or check your B2 account limits.',
         },
         { status: 507 }
       );
     }
     return Response.json(
-      { error: 'INIT_FAILED', message: `Failed to initialize resumable upload session: ${detail || sessionRes.statusText}` },
-      { status: sessionRes.status }
+      { error: 'INIT_FAILED', message: `Failed to start B2 large file upload: ${detail || startRes.statusText}` },
+      { status: 502 }
     );
   }
 
-  const uploadUrl = sessionRes.headers.get('Location');
-  if (!uploadUrl) {
-    return new Response('Drive did not return an upload session URL', { status: 502 });
+  const startData = await startRes.json();
+  const largeFileId: string = startData.fileId;
+
+  const partUrlRes = await fetch(`${auth.apiUrl}/b2api/v2/b2_get_upload_part_url`, {
+    method: 'POST',
+    headers: {
+      Authorization: auth.authorizationToken,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ fileId: largeFileId }),
+  });
+
+  if (!partUrlRes.ok) {
+    const detail = await partUrlRes.text().catch(() => '');
+    console.error('[InitUpload] B2 get_upload_part_url failed:', partUrlRes.status, detail);
+    return Response.json(
+      { error: 'INIT_FAILED', message: `Failed to get B2 upload part URL: ${detail || partUrlRes.statusText}` },
+      { status: 502 }
+    );
   }
 
-  return Response.json({ uploadUrl });
+  const partUrlData = await partUrlRes.json();
+
+  return Response.json({
+    mode: 'multipart',
+    fileId: largeFileId,
+    uploadUrl: partUrlData.uploadUrl,
+    uploadAuthToken: partUrlData.authorizationToken,
+    b2FileName,
+    fileInfo,
+  });
 };
 
 export const config: Config = {
   path: '/api/init-upload',
 };
-

@@ -4,7 +4,7 @@ import { TransferSpeedTracker } from '../utils/transferSpeed';
 import { getOrCreateUserId } from '../utils/userId';
 
 export const MAX_FILE_SIZE_BYTES = 12 * 1024 * 1024 * 1024; // 12 GB exactly
-export const CHUNK_SIZE = 8 * 1024 * 1024; // 8 MB chunk size for high performance large file upload
+export const CHUNK_SIZE = 8 * 1024 * 1024; // 8 MB chunk size (>= 5 MB minimum for B2 large file parts)
 export const EXPIRATION_DURATION_MS = 12 * 24 * 60 * 60 * 1000; // 12 Days (288 hours) in milliseconds
 
 export interface ResumableUploadOptions {
@@ -14,19 +14,51 @@ export interface ResumableUploadOptions {
   description?: string;
 }
 
+interface InitUploadResponse {
+  mode: 'single' | 'multipart';
+  fileId?: string;
+  uploadUrl: string;
+  uploadAuthToken: string;
+  b2FileName: string;
+  fileInfo: Record<string, string>;
+}
+
+async function computeBlobSha1Hex(blob: Blob): Promise<string> {
+  const buffer = await blob.arrayBuffer();
+  const hashBuffer = await crypto.subtle.digest('SHA-1', buffer);
+  const hashArray = new Uint8Array(hashBuffer);
+  let hex = '';
+  for (let i = 0; i < hashArray.length; i++) {
+    hex += hashArray[i].toString(16).padStart(2, '0');
+  }
+  return hex;
+}
+
 export class ResumableUploader {
   private file: File;
   private onProgress?: (progress: UploadProgressInfo) => void;
   private targetFolder?: string;
   private description?: string;
+  private uploadMode: 'single' | 'multipart' = 'single';
+  private b2FileId: string | null = null;
   private uploadUrl: string | null = null;
+  private uploadAuthToken: string | null = null;
+  private b2FileName: string = '';
+  private fileInfo: Record<string, string> = {};
+  private partSha1Array: string[] = [];
   private isPaused: boolean = false;
   private isCancelled: boolean = false;
   private currentByte: number = 0;
   private speedTracker: TransferSpeedTracker = new TransferSpeedTracker();
   private currentXHR: XMLHttpRequest | null = null;
 
-  private extractedMeta: { appName?: string; bundleId?: string; bundleVersion?: string; buildNumber?: string; appIcon?: string } = {};
+  private extractedMeta: {
+    appName?: string;
+    bundleId?: string;
+    bundleVersion?: string;
+    buildNumber?: string;
+    appIcon?: string;
+  } = {};
 
   constructor(options: ResumableUploadOptions) {
     this.file = options.file;
@@ -47,7 +79,6 @@ export class ResumableUploader {
       };
     }
 
-    // Allow ANY file type (APK, ZIP, video, documents, etc.)
     return { valid: true };
   }
 
@@ -59,105 +90,108 @@ export class ResumableUploader {
 
     this.isCancelled = false;
     this.isPaused = false;
+    this.partSha1Array = [];
     this.notifyProgress('preparing', 0, 0, 0, 0);
 
     // Extract app logo, name, bundleId, version, buildNumber client-side
     if (/\.(ipa|apk)$/i.test(this.file.name)) {
       try {
         const parserModule = await import('app-info-parser/dist/app-info-parser.js');
-        const AppInfoParserModule = parserModule.default || (parserModule as any).AppInfoParser || (window as any).AppInfoParser;
+        const AppInfoParserModule =
+          parserModule.default || (parserModule as any).AppInfoParser || (window as any).AppInfoParser;
         if (AppInfoParserModule) {
           const parser = new AppInfoParserModule(this.file);
           const info: any = await parser.parse();
 
-        let rawAppName = info.CFBundleDisplayName || info.CFBundleName || info.application?.label;
-        if (Array.isArray(rawAppName)) rawAppName = rawAppName[0];
-        if (typeof rawAppName === 'object' && rawAppName) rawAppName = rawAppName.value || rawAppName[0];
+          let rawAppName = info.CFBundleDisplayName || info.CFBundleName || info.application?.label;
+          if (Array.isArray(rawAppName)) rawAppName = rawAppName[0];
+          if (typeof rawAppName === 'object' && rawAppName) rawAppName = rawAppName.value || rawAppName[0];
 
-        const bundleId = info.CFBundleIdentifier || info.package;
-        const bundleVersion = info.CFBundleShortVersionString || info.versionName || info.CFBundleVersion;
-        const buildNumber = info.CFBundleVersion || (info.versionCode ? info.versionCode.toString() : undefined);
-        
-        let appIconData: string | undefined = undefined;
+          const bundleId = info.CFBundleIdentifier || info.package;
+          const bundleVersion = info.CFBundleShortVersionString || info.versionName || info.CFBundleVersion;
+          const buildNumber =
+            info.CFBundleVersion || (info.versionCode ? info.versionCode.toString() : undefined);
 
-        const densityRegexes = [
-          /mipmap-xxxhdpi.*ic_launcher.*\.(png|webp)$/i,
-          /mipmap-xxhdpi.*ic_launcher.*\.(png|webp)$/i,
-          /drawable-xxxhdpi.*ic_launcher.*\.(png|webp)$/i,
-          /drawable-xxhdpi.*ic_launcher.*\.(png|webp)$/i,
-          /mipmap-xxxhdpi.*\.(png|webp)$/i,
-          /mipmap-xxhdpi.*\.(png|webp)$/i,
-          /drawable-xxxhdpi.*\.(png|webp)$/i,
-          /drawable-xxhdpi.*\.(png|webp)$/i,
-          /mipmap-xhdpi.*ic_launcher.*\.(png|webp)$/i,
-          /mipmap-hdpi.*ic_launcher.*\.(png|webp)$/i,
-          /AppIcon.*60x60@3x\.png$/i,
-          /AppIcon.*60x60@2x\.png$/i,
-        ];
+          let appIconData: string | undefined = undefined;
 
-        if (typeof (parser as any).getEntry === 'function') {
-          for (const regex of densityRegexes) {
-            try {
-              const iconBuffer = await (parser as any).getEntry(regex);
-              if (iconBuffer && iconBuffer.length > 0) {
-                const base64 = Buffer.from(iconBuffer).toString('base64');
-                appIconData = `data:image/png;base64,${base64}`;
-                break;
-              }
-            } catch {}
-          }
-        }
+          const densityRegexes = [
+            /mipmap-xxxhdpi.*ic_launcher.*\.(png|webp)$/i,
+            /mipmap-xxhdpi.*ic_launcher.*\.(png|webp)$/i,
+            /drawable-xxxhdpi.*ic_launcher.*\.(png|webp)$/i,
+            /drawable-xxhdpi.*ic_launcher.*\.(png|webp)$/i,
+            /mipmap-xxxhdpi.*\.(png|webp)$/i,
+            /mipmap-xxhdpi.*\.(png|webp)$/i,
+            /drawable-xxxhdpi.*\.(png|webp)$/i,
+            /drawable-xxhdpi.*\.(png|webp)$/i,
+            /mipmap-xhdpi.*ic_launcher.*\.(png|webp)$/i,
+            /mipmap-hdpi.*ic_launcher.*\.(png|webp)$/i,
+            /AppIcon.*60x60@3x\.png$/i,
+            /AppIcon.*60x60@2x\.png$/i,
+          ];
 
-        if (!appIconData) {
-          let rawIconPaths: any = info?.application?.icon || info?.icon;
-          if (rawIconPaths && !Array.isArray(rawIconPaths) && typeof rawIconPaths === 'object') {
-            rawIconPaths = Object.values(rawIconPaths);
+          if (typeof (parser as any).getEntry === 'function') {
+            for (const regex of densityRegexes) {
+              try {
+                const iconBuffer = await (parser as any).getEntry(regex);
+                if (iconBuffer && iconBuffer.length > 0) {
+                  const base64 = Buffer.from(iconBuffer).toString('base64');
+                  appIconData = `data:image/png;base64,${base64}`;
+                  break;
+                }
+              } catch {}
+            }
           }
 
-          if (Array.isArray(rawIconPaths)) {
-            const pngPaths: string[] = rawIconPaths
-              .map((p: any) => (typeof p === 'string' ? p : p?.path || ''))
-              .filter((p: string) => typeof p === 'string' && /\.(png|webp)$/i.test(p));
+          if (!appIconData) {
+            let rawIconPaths: any = info?.application?.icon || info?.icon;
+            if (rawIconPaths && !Array.isArray(rawIconPaths) && typeof rawIconPaths === 'object') {
+              rawIconPaths = Object.values(rawIconPaths);
+            }
 
-            const scorePath = (p: string) => {
-              let score = 0;
-              const lower = p.toLowerCase();
-              if (lower.includes('xxxhdpi') || lower.includes('512') || lower.includes('192')) score += 50;
-              else if (lower.includes('xxhdpi') || lower.includes('144')) score += 40;
-              else if (lower.includes('xhdpi') || lower.includes('96')) score += 30;
-              else if (lower.includes('hdpi') || lower.includes('72')) score += 20;
+            if (Array.isArray(rawIconPaths)) {
+              const pngPaths: string[] = rawIconPaths
+                .map((p: any) => (typeof p === 'string' ? p : p?.path || ''))
+                .filter((p: string) => typeof p === 'string' && /\.(png|webp)$/i.test(p));
 
-              if (lower.includes('ic_launcher') || lower.includes('app_icon')) score += 15;
-              if (lower.includes('foreground') || lower.includes('background')) score -= 5;
-              return score;
-            };
+              const scorePath = (p: string) => {
+                let score = 0;
+                const lower = p.toLowerCase();
+                if (lower.includes('xxxhdpi') || lower.includes('512') || lower.includes('192')) score += 50;
+                else if (lower.includes('xxhdpi') || lower.includes('144')) score += 40;
+                else if (lower.includes('xhdpi') || lower.includes('96')) score += 30;
+                else if (lower.includes('hdpi') || lower.includes('72')) score += 20;
 
-            pngPaths.sort((a, b) => scorePath(b) - scorePath(a));
+                if (lower.includes('ic_launcher') || lower.includes('app_icon')) score += 15;
+                if (lower.includes('foreground') || lower.includes('background')) score -= 5;
+                return score;
+              };
 
-            for (const candidatePath of pngPaths) {
-              if (typeof (parser as any).getEntry === 'function') {
-                try {
-                  const iconBuffer = await (parser as any).getEntry(candidatePath);
-                  if (iconBuffer && iconBuffer.length > 0) {
-                    const base64 = Buffer.from(iconBuffer).toString('base64');
-                    appIconData = `data:image/png;base64,${base64}`;
-                    break;
-                  }
-                } catch {}
+              pngPaths.sort((a, b) => scorePath(b) - scorePath(a));
+
+              for (const candidatePath of pngPaths) {
+                if (typeof (parser as any).getEntry === 'function') {
+                  try {
+                    const iconBuffer = await (parser as any).getEntry(candidatePath);
+                    if (iconBuffer && iconBuffer.length > 0) {
+                      const base64 = Buffer.from(iconBuffer).toString('base64');
+                      appIconData = `data:image/png;base64,${base64}`;
+                      break;
+                    }
+                  } catch {}
+                }
               }
             }
           }
-        }
 
-        if (!appIconData) {
-          let rawIcon = info.icon;
-          if (rawIcon && typeof rawIcon.then === 'function') {
-            rawIcon = await rawIcon;
+          if (!appIconData) {
+            let rawIcon = info.icon;
+            if (rawIcon && typeof rawIcon.then === 'function') {
+              rawIcon = await rawIcon;
+            }
+            if (typeof rawIcon === 'string' && rawIcon.startsWith('data:image/')) {
+              appIconData = rawIcon;
+            }
           }
-          if (typeof rawIcon === 'string' && rawIcon.startsWith('data:image/')) {
-            appIconData = rawIcon;
-          }
-        }
 
           this.extractedMeta = {
             appName: typeof rawAppName === 'string' ? rawAppName : undefined,
@@ -174,8 +208,7 @@ export class ResumableUploader {
 
     const userId = getOrCreateUserId();
 
-    // Step 1: Ask our server to open a resumable session with Drive using the site owner's own credentials
-    const { uploadUrl } = await fetchJson<{ uploadUrl?: string }>(
+    const initRes = await fetchJson<InitUploadResponse>(
       '/api/init-upload',
       {
         method: 'POST',
@@ -196,15 +229,80 @@ export class ResumableUploader {
       },
       'Starting the upload'
     );
-    if (!uploadUrl) {
-      throw new Error('Server did not return a valid resumable upload URL.');
+
+    if (!initRes.uploadUrl || !initRes.uploadAuthToken) {
+      throw new Error('Server did not return a valid Backblaze B2 upload URL.');
     }
 
-    this.uploadUrl = uploadUrl;
+    this.uploadMode = initRes.mode;
+    this.b2FileId = initRes.fileId || null;
+    this.uploadUrl = initRes.uploadUrl;
+    this.uploadAuthToken = initRes.uploadAuthToken;
+    this.b2FileName = initRes.b2FileName;
+    this.fileInfo = initRes.fileInfo || {};
     this.currentByte = 0;
     this.speedTracker.reset(0);
 
+    if (this.uploadMode === 'single') {
+      return await this.uploadSinglePart();
+    }
+
     return await this.uploadNextChunks();
+  }
+
+  private async uploadSinglePart(): Promise<VideoMetadata> {
+    const sha1 = await computeBlobSha1Hex(this.file);
+    let retries = 0;
+    const maxRetries = 4;
+
+    while (retries < maxRetries) {
+      if (this.isCancelled) {
+        this.notifyProgress('cancelled', 0, 0, 0, 0);
+        throw new Error('Upload was cancelled.');
+      }
+
+      try {
+        const headers: Record<string, string> = {
+          Authorization: this.uploadAuthToken!,
+          'X-Bz-File-Name': encodeURIComponent(this.b2FileName).replace(/%2F/g, '/'),
+          'Content-Type': this.file.type || 'application/octet-stream',
+          'X-Bz-Content-Sha1': sha1,
+        };
+
+        for (const [k, v] of Object.entries(this.fileInfo)) {
+          if (v !== undefined && v !== null) {
+            headers[`X-Bz-Info-${k}`] = encodeURIComponent(String(v));
+          }
+        }
+
+        const result = await this.sendPostWithXHR(this.file, headers, 0);
+        if (result.status === 200) {
+          const b2File = JSON.parse(result.response);
+          return await this.completeUpload({
+            id: b2File.fileId,
+            name: this.fileInfo.original_name || this.file.name,
+            size: b2File.contentLength,
+            mimeType: b2File.contentType,
+            properties: this.fileInfo,
+          });
+        }
+
+        if (result.status === 507 || /cap_exceeded|storage|quota/i.test(result.response)) {
+          throw new Error('Backblaze B2 storage limit reached. Please try again later.');
+        }
+
+        throw new Error(`Backblaze B2 upload failed: HTTP ${result.status}`);
+      } catch (err: any) {
+        retries++;
+        if (retries >= maxRetries) {
+          this.notifyProgress('failed', this.calculatePercent(), this.currentByte, 0, 0, err.message);
+          throw err;
+        }
+        await new Promise((r) => setTimeout(r, Math.min(1000 * Math.pow(2, retries), 8000)));
+      }
+    }
+
+    throw new Error('Single-part upload failed after retries.');
   }
 
   private async uploadNextChunks(): Promise<VideoMetadata> {
@@ -216,7 +314,6 @@ export class ResumableUploader {
 
       if (this.isPaused) {
         this.notifyProgress('paused', this.calculatePercent(), this.currentByte, 0, 0);
-        // Wait until resumed
         return new Promise((resolve, reject) => {
           const checkInterval = setInterval(() => {
             if (this.isCancelled) {
@@ -230,67 +327,93 @@ export class ResumableUploader {
         });
       }
 
+      const partNumber = this.partSha1Array.length + 1;
       const chunkStart = this.currentByte;
       const chunkEnd = Math.min(chunkStart + CHUNK_SIZE, this.file.size);
-      // Slicing blob without loading entire file to heap memory
       const chunk = this.file.slice(chunkStart, chunkEnd);
+      const chunkSha1 = await computeBlobSha1Hex(chunk);
 
       let chunkUploaded = false;
       let retries = 0;
       const maxRetries = 5;
-      const isFinalChunk = chunkEnd === this.file.size;
 
       while (!chunkUploaded && retries < maxRetries) {
         if (this.isCancelled || this.isPaused) break;
         try {
-          const result = await this.sendChunkWithXHR(chunk, chunkStart, chunkEnd);
+          const result = await this.sendPostWithXHR(
+            chunk,
+            {
+              Authorization: this.uploadAuthToken!,
+              'X-Bz-Part-Number': String(partNumber),
+              'X-Bz-Content-Sha1': chunkSha1,
+            },
+            chunkStart
+          );
 
-          if (result.status === 308) {
-            // Resume Incomplete - proceed to next chunk
+          if (result.status === 200) {
+            this.partSha1Array.push(chunkSha1);
             this.currentByte = chunkEnd;
             this.updateMetrics(this.currentByte);
             chunkUploaded = true;
-          } else if (result.status === 200 || result.status === 201) {
-            // Completed!
-            return await this.completeUpload(JSON.parse(result.response));
-          } else if (result.status === 507 || result.status === 403 || /quota|storage|space|exceeded/i.test(result.response)) {
-            throw new Error('Google Drive storage space is currently full. Please wait a few moments while expired builds auto-cleanup, or try again later.');
+          } else if (result.status === 507 || /cap_exceeded|storage|quota/i.test(result.response)) {
+            throw new Error('Backblaze B2 storage limit reached. Please try again later.');
           } else {
-            throw new Error(`Unexpected server response during chunk upload: HTTP ${result.status}`);
+            throw new Error(`Backblaze B2 part upload failed: HTTP ${result.status}`);
           }
         } catch (err: any) {
-          if (isFinalChunk) {
-            try {
-              const fileData = await fetchJson<any>(
-                '/api/complete-upload',
-                {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ uploadUrl: this.uploadUrl, fileSize: this.file.size }),
-                },
-                'Confirming the upload'
-              );
-              return await this.completeUpload(fileData);
-            } catch {
-              // Not confirmed complete yet
-            }
-          }
-
           retries++;
           if (retries >= maxRetries) {
             this.notifyProgress('failed', this.calculatePercent(), this.currentByte, 0, 0, err.message);
             throw err;
           }
           await new Promise((r) => setTimeout(r, Math.min(1000 * Math.pow(2, retries), 8000)));
-          await this.queryUploadedStatus();
+          await this.refreshUploadPartUrl();
         }
       }
     }
 
-    throw new Error('Upload loop completed without receiving final Google Drive file record.');
+    if (this.isCancelled) {
+      this.notifyProgress('cancelled', 0, this.currentByte, 0, 0);
+      throw new Error('Upload was cancelled.');
+    }
+
+    const fileData = await fetchJson<any>(
+      '/api/complete-upload',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fileId: this.b2FileId,
+          partSha1Array: this.partSha1Array,
+        }),
+      },
+      'Finalizing the upload'
+    );
+
+    return await this.completeUpload(fileData);
   }
 
-  // Shared by both happy path and CORS recovery path
+  private async refreshUploadPartUrl(): Promise<void> {
+    if (!this.b2FileId) return;
+    try {
+      const data = await fetchJson<{ uploadUrl: string; uploadAuthToken: string }>(
+        '/api/upload-part-url',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fileId: this.b2FileId }),
+        },
+        'Refreshing upload URL'
+      );
+      if (data.uploadUrl && data.uploadAuthToken) {
+        this.uploadUrl = data.uploadUrl;
+        this.uploadAuthToken = data.uploadAuthToken;
+      }
+    } catch {
+      // Keep existing uploadUrl if refresh fails
+    }
+  }
+
   private async completeUpload(fileData: any): Promise<VideoMetadata> {
     this.currentByte = this.file.size;
     this.notifyProgress('completed', 100, this.file.size, 0, 0, undefined, fileData.id);
@@ -306,7 +429,7 @@ export class ResumableUploader {
     );
 
     let extractedIconUrl: string | undefined = undefined;
-    if (/\.(ipa|apk)$/i.test(this.file.name)) {
+    if (/\.(ipa|apk)$/i.test(this.file.name) && !this.fileInfo.builddrop_app_icon) {
       try {
         const extractRes = await fetchJson<any>(
           '/api/extract-ipa-metadata',
@@ -325,7 +448,7 @@ export class ResumableUploader {
       }
     }
 
-    const appProps = { ...fileData.appProperties, ...fileData.properties };
+    const appProps = { ...this.fileInfo, ...fileData.properties };
 
     const rawIcon = extractedIconUrl || appProps.builddrop_app_icon || this.extractedMeta.appIcon;
     const finalIcon = normalizeAppIconUrl(rawIcon);
@@ -333,17 +456,16 @@ export class ResumableUploader {
     const videoMeta: VideoMetadata = {
       id: fileData.id,
       driveFileId: fileData.id,
-      name: fileData.name,
+      name: fileData.name || this.file.name,
       originalFileName: this.file.name,
       size: this.file.size,
-      mimeType: fileData.mimeType,
+      mimeType: fileData.mimeType || this.file.type || 'application/octet-stream',
       createdAt: parseInt(appProps.vidsetu_created_at || Date.now().toString(), 10),
-      expiresAt: parseInt(appProps.vidsetu_expires_at || (Date.now() + EXPIRATION_DURATION_MS).toString(), 10),
+      expiresAt: parseInt(
+        appProps.vidsetu_expires_at || (Date.now() + EXPIRATION_DURATION_MS).toString(),
+        10
+      ),
       isExpired: false,
-      thumbnailLink: fileData.thumbnailLink,
-      webContentLink: fileData.webContentLink,
-      webViewLink: fileData.webViewLink,
-      driveFolderId: fileData.parents?.[0],
       appName: appProps.builddrop_app_name || this.extractedMeta.appName,
       bundleId: appProps.builddrop_bundle_id || this.extractedMeta.bundleId,
       bundleVersion: appProps.builddrop_bundle_version || this.extractedMeta.bundleVersion,
@@ -356,23 +478,25 @@ export class ResumableUploader {
     return videoMeta;
   }
 
-  private sendChunkWithXHR(
-    chunk: Blob,
-    start: number,
-    end: number
+  private sendPostWithXHR(
+    body: Blob,
+    headers: Record<string, string>,
+    startOffset: number
   ): Promise<{ status: number; response: string }> {
     return new Promise((resolve, reject) => {
-      if (!this.uploadUrl) return reject(new Error('Missing resumable upload URL'));
+      if (!this.uploadUrl) return reject(new Error('Missing Backblaze B2 upload URL'));
 
       const xhr = new XMLHttpRequest();
       this.currentXHR = xhr;
 
-      xhr.open('PUT', this.uploadUrl, true);
-      xhr.setRequestHeader('Content-Range', `bytes ${start}-${end - 1}/${this.file.size}`);
+      xhr.open('POST', this.uploadUrl, true);
+      for (const [key, value] of Object.entries(headers)) {
+        xhr.setRequestHeader(key, value);
+      }
 
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable) {
-          const currentLoaded = start + e.loaded;
+          const currentLoaded = Math.min(this.file.size, startOffset + e.loaded);
           this.updateMetrics(currentLoaded);
         }
       };
@@ -392,34 +516,8 @@ export class ResumableUploader {
         reject(new Error('Chunk request aborted.'));
       };
 
-      xhr.send(chunk);
+      xhr.send(body);
     });
-  }
-
-  private async queryUploadedStatus(): Promise<number> {
-    if (!this.uploadUrl) return 0;
-    try {
-      const res = await fetch(this.uploadUrl, {
-        method: 'PUT',
-        headers: {
-          'Content-Range': `bytes */${this.file.size}`,
-        },
-      });
-
-      if (res.status === 308) {
-        const range = res.headers.get('Range');
-        if (range) {
-          const match = range.match(/bytes=0-(\d+)/);
-          if (match && match[1]) {
-            this.currentByte = parseInt(match[1], 10) + 1;
-            return this.currentByte;
-          }
-        }
-      }
-    } catch {
-      // Ignored, proceed with existing byte offset
-    }
-    return this.currentByte;
   }
 
   private updateMetrics(currentLoaded: number) {
@@ -476,9 +574,6 @@ export class ResumableUploader {
     if (this.currentXHR) {
       this.currentXHR.abort();
       this.currentXHR = null;
-    }
-    if (this.uploadUrl) {
-      fetch(this.uploadUrl, { method: 'DELETE' }).catch(() => {});
     }
     this.notifyProgress('cancelled', 0, 0, 0, 0);
   }

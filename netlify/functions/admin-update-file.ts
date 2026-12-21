@@ -1,9 +1,24 @@
-// Netlify Function: Admin endpoint to update metadata, replace build file, replace image,
-// or remove image on a Google Drive file resource.
+// Netlify Function: Admin endpoint to update metadata, replace image, or remove image
+// for a Backblaze B2 build via its metadata.json sidecar (preserving the original fileId).
 import type { Config } from '@netlify/functions';
-import { getDriveAccessToken } from '../lib/googleDriveAuth';
+import {
+  getB2Auth,
+  resolveB2Bucket,
+  b2GetFileInfo,
+  b2DeleteFileVersion,
+  getBuildFolderPrefix,
+  readSidecarMetadata,
+  writeSidecarMetadata,
+  decodeFileInfo,
+} from '../lib/b2Auth';
 
-const DRIVE_API = 'https://www.googleapis.com/drive/v3';
+function extractIconFileId(iconUrl?: string): string | null {
+  if (!iconUrl) return null;
+  if (iconUrl.includes('id=')) {
+    return iconUrl.split('id=')[1]?.split('&')[0] || null;
+  }
+  return null;
+}
 
 export default async (req: Request) => {
   if (req.method !== 'POST') {
@@ -43,105 +58,83 @@ export default async (req: Request) => {
     return new Response('Missing fileId', { status: 400 });
   }
 
-  let token: string;
+  let auth;
+  let bucket;
   try {
-    token = await getDriveAccessToken();
+    auth = await getB2Auth();
+    bucket = await resolveB2Bucket(auth);
   } catch (err) {
-    console.error('[AdminUpdate] Failed to get Drive access token:', err);
+    console.error('[AdminUpdate] B2 auth error:', err);
     return new Response('Server auth error', { status: 500 });
   }
 
   try {
-    // 1. Fetch current file properties to inspect existing icon ID
-    const currentRes = await fetch(
-      `${DRIVE_API}/files/${encodeURIComponent(fileId)}?fields=id,name,properties,appProperties&supportsAllDrives=true`,
-      { headers: { Authorization: `Bearer ${token}` } }
-    );
-
-    const currentProps = currentRes.ok ? { ...(await currentRes.json()).properties } : {};
-    const oldIconUrl = currentProps.builddrop_app_icon;
-
-    const patchPayload: Record<string, any> = {};
-    if (typeof name === 'string' && name.trim()) {
-      patchPayload.name = name.trim();
+    const file = await b2GetFileInfo(auth, fileId);
+    if (!file || file.action === 'hide') {
+      return new Response('File not found in Backblaze B2', { status: 404 });
     }
 
-    const properties: Record<string, string> = { ...currentProps };
+    const buildPrefix = getBuildFolderPrefix(file.fileName);
+    const existingSidecar = (await readSidecarMetadata(auth, bucket.bucketId, buildPrefix)) || {};
+    const currentProps = { ...decodeFileInfo(file.fileInfo), ...existingSidecar };
+    const oldIconUrl = currentProps.builddrop_app_icon;
 
-    if (typeof appName === 'string') properties.builddrop_app_name = appName.slice(0, 100);
-    if (typeof bundleId === 'string') properties.builddrop_bundle_id = bundleId.slice(0, 100);
-    if (typeof bundleVersion === 'string') properties.builddrop_bundle_version = bundleVersion.slice(0, 50);
-    if (typeof buildNumber === 'string') properties.builddrop_build_number = buildNumber.slice(0, 50);
+    const updates: Record<string, string | undefined> = {};
+
+    if (typeof name === 'string' && name.trim()) {
+      updates.builddrop_display_name = name.trim().slice(0, 255);
+    }
+    if (typeof appName === 'string') updates.builddrop_app_name = appName.slice(0, 100);
+    if (typeof bundleId === 'string') updates.builddrop_bundle_id = bundleId.slice(0, 100);
+    if (typeof bundleVersion === 'string') updates.builddrop_bundle_version = bundleVersion.slice(0, 50);
+    if (typeof buildNumber === 'string') updates.builddrop_build_number = buildNumber.slice(0, 50);
     if (typeof description === 'string') {
-      if (description.trim()) {
-        properties.builddrop_description = description.trim().slice(0, 90);
-      } else {
-        delete properties.builddrop_description;
-      }
+      updates.builddrop_description = description.trim() ? description.trim().slice(0, 90) : undefined;
     }
 
     if (uploadType === 'PRIVATE' || uploadType === 'NORMAL') {
-      properties.builddrop_upload_type = uploadType;
+      updates.builddrop_upload_type = uploadType;
     }
 
-    const isPrivate = properties.builddrop_upload_type === 'PRIVATE';
-
-    if (isPrivate) {
-      // PRIVATE builds never expire - clear expiration timestamp
-      delete properties.vidsetu_expires_at;
+    const resolvedUploadType = updates.builddrop_upload_type || currentProps.builddrop_upload_type;
+    if (resolvedUploadType === 'PRIVATE') {
+      updates.vidsetu_expires_at = undefined;
     } else if (typeof expiresAt === 'number' || typeof expiresAt === 'string') {
-      properties.vidsetu_expires_at = expiresAt.toString();
+      updates.vidsetu_expires_at = expiresAt.toString();
     }
 
-    // Handle Image Removal or Replacement
     if (removeImage) {
-      delete properties.builddrop_app_icon;
-      // Delete old image file from Drive if present
-      if (oldIconUrl && oldIconUrl.includes('id=')) {
-        const oldIconId = oldIconUrl.split('id=')[1]?.split('&')[0];
-        if (oldIconId) {
-          await fetch(`${DRIVE_API}/files/${encodeURIComponent(oldIconId)}?supportsAllDrives=true`, {
-            method: 'DELETE',
-            headers: { Authorization: `Bearer ${token}` },
-          }).catch(() => {});
+      updates.builddrop_app_icon = undefined;
+      const oldIconId = extractIconFileId(oldIconUrl);
+      if (oldIconId) {
+        const iconInfo = await b2GetFileInfo(auth, oldIconId).catch(() => null);
+        if (iconInfo) {
+          await b2DeleteFileVersion(auth, iconInfo.fileId, iconInfo.fileName);
         }
       }
     } else if (typeof newIconUrl === 'string' && newIconUrl) {
-      properties.builddrop_app_icon = newIconUrl.slice(0, 120);
-      // Delete old image file from Drive if replacing
-      if (oldIconUrl && oldIconUrl !== newIconUrl && oldIconUrl.includes('id=')) {
-        const oldIconId = oldIconUrl.split('id=')[1]?.split('&')[0];
+      updates.builddrop_app_icon = newIconUrl.slice(0, 200);
+      if (oldIconUrl && oldIconUrl !== newIconUrl) {
+        const oldIconId = extractIconFileId(oldIconUrl);
         if (oldIconId) {
-          await fetch(`${DRIVE_API}/files/${encodeURIComponent(oldIconId)}?supportsAllDrives=true`, {
-            method: 'DELETE',
-            headers: { Authorization: `Bearer ${token}` },
-          }).catch(() => {});
+          const iconInfo = await b2GetFileInfo(auth, oldIconId).catch(() => null);
+          if (iconInfo) {
+            await b2DeleteFileVersion(auth, iconInfo.fileId, iconInfo.fileName);
+          }
         }
       }
     }
 
-    patchPayload.properties = properties;
+    const merged = await writeSidecarMetadata(auth, bucket.bucketId, buildPrefix, updates);
 
-    const patchRes = await fetch(
-      `${DRIVE_API}/files/${encodeURIComponent(fileId)}?supportsAllDrives=true`,
-      {
-        method: 'PATCH',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(patchPayload),
-      }
-    );
-
-    if (!patchRes.ok) {
-      const errText = await patchRes.text().catch(() => '');
-      console.error('[AdminUpdate] Drive patch error:', patchRes.status, errText);
-      return new Response('Failed to update file metadata on Drive', { status: 502 });
-    }
-
-    const updatedFile = await patchRes.json();
-    return Response.json({ success: true, file: updatedFile });
+    return Response.json({
+      success: true,
+      file: {
+        id: file.fileId,
+        name: merged.builddrop_display_name || currentProps.original_name || file.fileName.split('/').pop(),
+        properties: { ...currentProps, ...merged },
+      },
+    });
   } catch (err: any) {
     console.error('[AdminUpdate] Unexpected error:', err);
     return new Response(err?.message || 'Server error', { status: 500 });

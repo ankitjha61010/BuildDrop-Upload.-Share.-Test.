@@ -1,7 +1,6 @@
 // Runs (fire-and-forget from the client) right after a .ipa/.apk finishes uploading:
-// downloads the file to temp disk, parses embedded Info.plist / AndroidManifest.xml for real app metadata
-// (app icon PNG, bundle ID, version, build number, app name), uploads the extracted icon PNG to Drive,
-// and saves properties onto the Drive file.
+// downloads the file to temp disk from Backblaze B2, parses embedded Info.plist / AndroidManifest.xml,
+// uploads the extracted icon PNG to B2, and saves metadata into the build folder's metadata.json sidecar.
 import type { Config } from '@netlify/functions';
 import { createWriteStream } from 'fs';
 import { unlink } from 'fs/promises';
@@ -10,68 +9,36 @@ import { Readable } from 'stream';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import AppInfoParser from 'app-info-parser';
-import { getDriveAccessToken } from '../lib/googleDriveAuth';
+import {
+  getB2Auth,
+  resolveB2Bucket,
+  b2GetFileInfo,
+  b2UploadSmallFile,
+  getBuildFolderPrefix,
+  readSidecarMetadata,
+  writeSidecarMetadata,
+  decodeFileInfo,
+} from '../lib/b2Auth';
 
-const DRIVE_API = 'https://www.googleapis.com/drive/v3';
-const DRIVE_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
 const MAX_EXTRACT_BYTES = 150 * 1024 * 1024;
 
-async function uploadIconImageToDrive(token: string, fileId: string, base64Data: string, buildFolderId?: string): Promise<string | undefined> {
+async function uploadIconImageToB2(
+  auth: Awaited<ReturnType<typeof getB2Auth>>,
+  bucketId: string,
+  buildPrefix: string,
+  fileId: string,
+  base64Data: string
+): Promise<string | undefined> {
   try {
     const match = base64Data.match(/^data:(image\/\w+);base64,(.+)$/);
     if (!match) return undefined;
 
-    const buffer = Buffer.from(match[2], 'base64');
-    const iconFileName = `icon_${fileId}.png`;
-
-    const metadata: Record<string, any> = {
-      name: iconFileName,
-      mimeType: 'image/png',
-      description: `BuildDrop App Icon for file ${fileId}`,
-    };
-    if (buildFolderId) {
-      metadata.parents = [buildFolderId];
-    }
-
-    // 1. Create file resource metadata
-    const createRes = await fetch(`${DRIVE_API}/files?supportsAllDrives=true`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(metadata),
-    });
-
-    if (!createRes.ok) {
-      console.error('Failed to create icon file resource:', createRes.status, await createRes.text());
-      return undefined;
-    }
-    const created = await createRes.json();
-    const iconFileId = created.id;
-
-    // 2. Upload binary bytes
-    const mediaRes = await fetch(
-      `${DRIVE_UPLOAD_API}/files/${encodeURIComponent(iconFileId)}?uploadType=media&supportsAllDrives=true`,
-      {
-        method: 'PATCH',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'image/png' },
-        body: buffer,
-      }
-    );
-
-    if (!mediaRes.ok) {
-      console.error('Failed to upload icon bytes:', mediaRes.status, await mediaRes.text());
-      return undefined;
-    }
-
-    // 3. Set public read permissions
-    await fetch(`${DRIVE_API}/files/${encodeURIComponent(iconFileId)}/permissions?supportsAllDrives=true`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ role: 'reader', type: 'anyone' }),
-    }).catch(() => {});
-
-    return `https://lh3.googleusercontent.com/d/${iconFileId}`;
+    const bytes = new Uint8Array(Buffer.from(match[2], 'base64'));
+    const iconFileName = `${buildPrefix}icon_${fileId.slice(-10)}.png`;
+    const iconFile = await b2UploadSmallFile(auth, bucketId, iconFileName, match[1], bytes);
+    return `/api/download-file?id=${iconFile.fileId}&inline=1`;
   } catch (err) {
-    console.error('Error in uploadIconImageToDrive:', err);
+    console.error('[ExtractIpa] Error uploading icon to B2:', err);
     return undefined;
   }
 }
@@ -92,42 +59,41 @@ export default async (req: Request) => {
     return new Response('Missing fileId', { status: 400 });
   }
 
-  let token: string;
+  let auth;
+  let bucket;
   try {
-    token = await getDriveAccessToken();
+    auth = await getB2Auth();
+    bucket = await resolveB2Bucket(auth);
   } catch (err) {
-    console.error('Failed to mint Drive access token:', err);
+    console.error('[ExtractIpa] B2 auth error:', err);
     return new Response('Server not configured', { status: 500 });
   }
 
-  const metaRes = await fetch(
-    `${DRIVE_API}/files/${encodeURIComponent(fileId)}?fields=size,parents,properties,appProperties&supportsAllDrives=true`,
-    { headers: { Authorization: `Bearer ${token}` } }
-  );
-  if (!metaRes.ok) {
+  const fileMeta = await b2GetFileInfo(auth, fileId);
+  if (!fileMeta || fileMeta.action === 'hide') {
     return Response.json({ success: false, reason: 'not_found' });
   }
-  const fileMeta = await metaRes.json();
-  const size = fileMeta.size;
-  const props = { ...fileMeta.appProperties, ...fileMeta.properties };
-  const buildFolderId = fileMeta.parents?.[0] || props.builddrop_build_folder_id;
 
-  if (Number(size) > MAX_EXTRACT_BYTES) {
+  const buildPrefix = getBuildFolderPrefix(fileMeta.fileName);
+  const sidecar = await readSidecarMetadata(auth, bucket.bucketId, buildPrefix);
+  const props = { ...decodeFileInfo(fileMeta.fileInfo), ...(sidecar || {}) };
+
+  if (Number(fileMeta.contentLength) > MAX_EXTRACT_BYTES) {
     return Response.json({ success: false, reason: 'file_too_large' });
   }
 
-  const originalName = props.original_name || fileMeta.name || '';
+  const originalName = props.original_name || fileMeta.fileName.split('/').pop() || '';
   const isApk = /\.apk$/i.test(originalName);
   const ext = isApk ? 'apk' : 'ipa';
 
-  const tmpPath = join(tmpdir(), `builddrop-${fileId}-${Date.now()}.${ext}`);
+  const tmpPath = join(tmpdir(), `builddrop-${fileId.slice(-12)}-${Date.now()}.${ext}`);
   try {
     const fileRes = await fetch(
-      `${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`,
-      { headers: { Authorization: `Bearer ${token}` } }
+      `${auth.downloadUrl}/b2api/v2/b2_download_file_by_id?fileId=${encodeURIComponent(fileId)}`,
+      { headers: { Authorization: auth.authorizationToken } }
     );
     if (!fileRes.ok || !fileRes.body) {
-      console.error('Failed to fetch file bytes:', fileRes.status);
+      console.error('[ExtractIpa] Failed to fetch file bytes from B2:', fileRes.status);
       return Response.json({ success: false, reason: 'download_failed' });
     }
     await pipeline(Readable.fromWeb(fileRes.body as any), createWriteStream(tmpPath));
@@ -140,12 +106,13 @@ export default async (req: Request) => {
     if (typeof rawAppName === 'object' && rawAppName) rawAppName = rawAppName.value || rawAppName[0];
 
     const bundleId: string | undefined = result?.CFBundleIdentifier || result?.package;
-    const bundleVersion: string | undefined = result?.CFBundleShortVersionString || result?.versionName || result?.CFBundleVersion;
-    const buildNumber: string | undefined = result?.CFBundleVersion || (result?.versionCode ? result.versionCode.toString() : undefined);
+    const bundleVersion: string | undefined =
+      result?.CFBundleShortVersionString || result?.versionName || result?.CFBundleVersion;
+    const buildNumber: string | undefined =
+      result?.CFBundleVersion || (result?.versionCode ? result.versionCode.toString() : undefined);
 
     let appIconData: string | undefined = undefined;
 
-    // Density-ordered regex matching for crisp HD launcher icons (xxxhdpi/xxhdpi 192px/144px)
     const densityRegexes = [
       /mipmap-xxxhdpi.*ic_launcher.*\.(png|webp)$/i,
       /mipmap-xxhdpi.*ic_launcher.*\.(png|webp)$/i,
@@ -213,7 +180,7 @@ export default async (req: Request) => {
                 appIconData = `data:${mime};base64,${base64}`;
                 break;
               }
-            } catch (e) {}
+            } catch {}
           }
         }
       }
@@ -230,34 +197,30 @@ export default async (req: Request) => {
     }
 
     let iconUrl: string | undefined = undefined;
-    if (appIconData && appIconData.startsWith('data:image/')) {
-      iconUrl = await uploadIconImageToDrive(token, fileId, appIconData, buildFolderId);
+    if (appIconData && appIconData.startsWith('data:image/') && !props.builddrop_app_icon) {
+      iconUrl = await uploadIconImageToB2(auth, bucket.bucketId, buildPrefix, fileId, appIconData);
     }
 
-    const properties: Record<string, string> = {};
-    if (bundleId) properties.builddrop_bundle_id = bundleId.slice(0, 100);
-    if (bundleVersion) properties.builddrop_bundle_version = bundleVersion.slice(0, 50);
-    if (buildNumber) properties.builddrop_build_number = buildNumber.slice(0, 50);
-    if (typeof rawAppName === 'string' && rawAppName) properties.builddrop_app_name = rawAppName.slice(0, 100);
-    if (iconUrl) properties.builddrop_app_icon = iconUrl.slice(0, 120);
+    const updates: Record<string, string> = {};
+    if (bundleId) updates.builddrop_bundle_id = bundleId.slice(0, 100);
+    if (bundleVersion) updates.builddrop_bundle_version = bundleVersion.slice(0, 50);
+    if (buildNumber) updates.builddrop_build_number = buildNumber.slice(0, 50);
+    if (typeof rawAppName === 'string' && rawAppName) updates.builddrop_app_name = rawAppName.slice(0, 100);
+    if (iconUrl) updates.builddrop_app_icon = iconUrl.slice(0, 200);
 
-    if (Object.keys(properties).length > 0) {
-      const patchRes = await fetch(
-        `${DRIVE_API}/files/${encodeURIComponent(fileId)}?supportsAllDrives=true`,
-        {
-          method: 'PATCH',
-          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ properties }),
-        }
-      );
-      if (!patchRes.ok) {
-        console.error('Failed to save app metadata to Drive:', patchRes.status, await patchRes.text());
-      }
+    if (Object.keys(updates).length > 0) {
+      await writeSidecarMetadata(auth, bucket.bucketId, buildPrefix, updates);
     }
 
-    return Response.json({ success: true, bundleId, bundleVersion, appName: rawAppName, appIconUrl: iconUrl });
+    return Response.json({
+      success: true,
+      bundleId,
+      bundleVersion,
+      appName: rawAppName,
+      appIconUrl: iconUrl || props.builddrop_app_icon,
+    });
   } catch (err) {
-    console.error('Failed to parse app metadata:', err);
+    console.error('[ExtractIpa] Failed to parse app metadata:', err);
     return Response.json({ success: false, reason: 'parse_failed' });
   } finally {
     await unlink(tmpPath).catch(() => {});

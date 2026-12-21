@@ -121,19 +121,19 @@ export const AdminListPage: React.FC = () => {
   };
 
   const handleEmptyTrash = async () => {
-    if (!window.confirm('Are you sure you want to permanently purge all files in Google Drive Trash?')) {
+    if (!window.confirm('Are you sure you want to permanently purge all hidden/stale files in Backblaze B2?')) {
       return;
     }
     setIsEmptyingTrash(true);
     try {
       const res = await fetch('/api/admin-empty-trash', { method: 'POST' });
       if (res.ok) {
-        showToast('Trash Cleared', 'Google Drive trash was purged successfully.', 'success');
+        showToast('Trash Cleared', 'Backblaze B2 storage was purged successfully.', 'success');
       } else {
-        showToast('Trash Error', 'Failed to empty Google Drive trash.', 'error');
+        showToast('Trash Error', 'Failed to purge Backblaze B2 storage.', 'error');
       }
     } catch (err: any) {
-      showToast('Error', err?.message || 'Failed to empty Google Drive trash.', 'error');
+      showToast('Error', err?.message || 'Failed to purge Backblaze B2 storage.', 'error');
     } finally {
       setIsEmptyingTrash(false);
     }
@@ -269,7 +269,7 @@ export const AdminListPage: React.FC = () => {
   };
 
   const handleDelete = async (file: AdminFileItem) => {
-    if (!window.confirm(`Are you sure you want to delete "${file.name}" permanently from Google Drive?`)) {
+    if (!window.confirm(`Are you sure you want to delete "${file.name}" permanently from Backblaze B2?`)) {
       return;
     }
 
@@ -336,7 +336,7 @@ export const AdminListPage: React.FC = () => {
             onClick={handleEmptyTrash}
             disabled={isEmptyingTrash}
             className="px-3.5 py-2.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-            title="Purge Google Drive Trash"
+            title="Purge Backblaze B2 Stale Storage"
           >
             {isEmptyingTrash ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash className="w-4 h-4" />}
             <span className="hidden sm:inline">Empty Trash</span>
@@ -416,7 +416,7 @@ export const AdminListPage: React.FC = () => {
           <Folder className="w-12 h-12 text-slate-600 mx-auto" />
           <h3 className="text-lg font-bold text-white">No files found</h3>
           <p className="text-xs text-slate-400 max-w-sm mx-auto">
-            {searchQuery ? 'No files match your search filter.' : 'No uploaded files found in Google Drive.'}
+            {searchQuery ? 'No files match your search filter.' : 'No uploaded files found in Backblaze B2.'}
           </p>
         </div>
       ) : (

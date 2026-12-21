@@ -1,81 +1,97 @@
-// Netlify Function: Admin endpoint to list all files across public (BuildDrop_Uploads)
-// and private (Private_BuildDrop_Uploads) folders in Google Drive.
+// Netlify Function: Admin endpoint to list all BuildDrop files stored in Backblaze B2.
 import type { Config } from '@netlify/functions';
-import { getDriveAccessToken } from '../lib/googleDriveAuth';
-
-const DRIVE_API = 'https://www.googleapis.com/drive/v3';
+import {
+  getB2Auth,
+  resolveB2Bucket,
+  b2ListFileVersions,
+  getBuildFolderPrefix,
+  decodeFileInfo,
+} from '../lib/b2Auth';
 
 export default async (req: Request) => {
   if (req.method !== 'GET' && req.method !== 'POST') {
     return new Response('Method Not Allowed', { status: 405 });
   }
 
-  let token: string;
+  let auth;
+  let bucket;
   try {
-    token = await getDriveAccessToken();
+    auth = await getB2Auth();
+    bucket = await resolveB2Bucket(auth);
   } catch (err) {
-    console.error('[AdminList] Failed to get Drive access token:', err);
+    console.error('[AdminList] B2 auth error:', err);
     return new Response('Server auth error', { status: 500 });
   }
 
   try {
-    const query = "trashed = false and mimeType != 'application/vnd.google-apps.folder'";
+    const allVersions = await b2ListFileVersions(auth, bucket.bucketId);
+    const activeFiles = allVersions.filter((f) => f.action === 'upload');
 
-    const searchRes = await fetch(
-      `${DRIVE_API}/files?q=${encodeURIComponent(query)}&fields=files(id,name,size,mimeType,createdTime,thumbnailLink,webContentLink,webViewLink,properties,appProperties,parents)&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true`,
-      { headers: { Authorization: `Bearer ${token}` } }
+    // Fetch any metadata.json sidecars in parallel so admin sees updated metadata
+    const sidecarFiles = activeFiles.filter((f) => f.fileName.endsWith('/metadata.json'));
+    const sidecarByPrefix = new Map<string, Record<string, string>>();
+
+    await Promise.all(
+      sidecarFiles.map(async (sf) => {
+        try {
+          const res = await fetch(
+            `${auth.downloadUrl}/b2api/v2/b2_download_file_by_id?fileId=${encodeURIComponent(sf.fileId)}`,
+            { headers: { Authorization: auth.authorizationToken } }
+          );
+          if (res.ok) {
+            const data = await res.json();
+            sidecarByPrefix.set(getBuildFolderPrefix(sf.fileName), data);
+          }
+        } catch {}
+      })
     );
 
-    if (!searchRes.ok) {
-      const errText = await searchRes.text();
-      console.error('[AdminList] Failed to list Drive files:', searchRes.status, errText);
-      return new Response('Failed to query files', { status: 502 });
-    }
+    const buildFiles = activeFiles.filter((file) => {
+      const baseName = file.fileName.split('/').pop() || '';
+      if (baseName === 'metadata.json') return false;
+      if (baseName.startsWith('icon_') && file.contentType.startsWith('image/')) return false;
 
-    const data = await searchRes.json();
-    const allFiles: any[] = data.files || [];
-
-    // Filter build files (exclude icon files and non-BuildDrop files)
-    const buildFiles = allFiles.filter((file) => {
-      if (file.name.startsWith('icon_') && file.mimeType.startsWith('image/')) return false;
-      const props = { ...file.appProperties, ...file.properties };
-      return Boolean(props.builddrop_upload_type || props.vidsetu_created_at || props.original_name || props.builddrop_app_name);
+      const props = decodeFileInfo(file.fileInfo);
+      return Boolean(
+        props.builddrop_upload_type ||
+          props.vidsetu_created_at ||
+          props.original_name ||
+          props.builddrop_app_name ||
+          file.fileName.startsWith('BuildDrop_Uploads/') ||
+          file.fileName.startsWith('Private_BuildDrop_Uploads/')
+      );
     });
 
     const mappedFiles = buildFiles.map((file) => {
-      const props = { ...file.appProperties, ...file.properties };
-      const uploadType = props.builddrop_upload_type || (props.folderName === 'Private_BuildDrop_Uploads' ? 'PRIVATE' : 'NORMAL');
-      const folderName = uploadType === 'PRIVATE' ? 'Private_BuildDrop_Uploads' : 'BuildDrop_Uploads';
+      const buildPrefix = getBuildFolderPrefix(file.fileName);
+      const sidecar = sidecarByPrefix.get(buildPrefix) || {};
+      const props = { ...decodeFileInfo(file.fileInfo), ...sidecar };
 
-      const createdAt = parseInt(props.vidsetu_created_at || new Date(file.createdTime || Date.now()).getTime().toString(), 10);
-      const expiresAt = parseInt(props.vidsetu_expires_at || (createdAt + 12 * 24 * 60 * 60 * 1000).toString(), 10);
+      const isPrivatePrefix = file.fileName.startsWith('Private_BuildDrop_Uploads/');
+      const uploadType =
+        props.builddrop_upload_type || (isPrivatePrefix ? 'PRIVATE' : 'NORMAL');
+      const folderName =
+        uploadType === 'PRIVATE' ? 'Private_BuildDrop_Uploads' : 'BuildDrop_Uploads';
 
-      // Route through our own /api/download-file proxy rather than handing back a raw
-      // lh3.googleusercontent.com/drive.google.com link - those get blocked by ad blockers,
-      // referrer-based hotlink protection, or simply 403 without a signed-in Google session,
-      // which silently fails the <img> and falls back to the initials placeholder.
-      let appIcon = props.builddrop_app_icon || '';
-      if (appIcon && !appIcon.startsWith('data:image/')) {
-        let iconId: string | null = null;
-        if (appIcon.includes('/d/')) {
-          iconId = appIcon.split('/d/')[1]?.split('/')[0]?.split('?')[0] || null;
-        } else if (appIcon.includes('id=')) {
-          iconId = appIcon.split('id=')[1]?.split('&')[0] || null;
-        } else if (/^[a-zA-Z0-9_-]{20,}$/.test(appIcon.trim())) {
-          iconId = appIcon.trim();
-        }
-        if (iconId) {
-          appIcon = `/api/download-file?id=${iconId}&inline=1`;
-        }
-      }
+      const createdAt = parseInt(
+        props.vidsetu_created_at || String(file.uploadTimestamp || Date.now()),
+        10
+      );
+      const expiresAt = parseInt(
+        props.vidsetu_expires_at || String(createdAt + 12 * 24 * 60 * 60 * 1000),
+        10
+      );
+
+      const baseName = file.fileName.split('/').pop() || file.fileName;
+      const displayName = props.builddrop_display_name || props.original_name || baseName;
 
       return {
-        id: file.id,
-        driveFileId: file.id,
-        name: file.name,
-        originalFileName: props.original_name || file.name,
-        size: parseInt(file.size || '0', 10),
-        mimeType: file.mimeType || 'application/octet-stream',
+        id: file.fileId,
+        driveFileId: file.fileId,
+        name: displayName,
+        originalFileName: props.original_name || baseName,
+        size: file.contentLength || 0,
+        mimeType: file.contentType || 'application/octet-stream',
         createdAt,
         expiresAt,
         isExpired: uploadType !== 'PRIVATE' && Date.now() > expiresAt,
@@ -84,10 +100,13 @@ export default async (req: Request) => {
         bundleId: props.builddrop_bundle_id || '',
         bundleVersion: props.builddrop_bundle_version || '',
         buildNumber: props.builddrop_build_number || '',
-        appIcon,
+        appIcon: props.builddrop_app_icon || '',
         description: props.builddrop_description || '',
       };
     });
+
+    // Sort newest first
+    mappedFiles.sort((a, b) => b.createdAt - a.createdAt);
 
     return Response.json({ success: true, files: mappedFiles });
   } catch (err: any) {

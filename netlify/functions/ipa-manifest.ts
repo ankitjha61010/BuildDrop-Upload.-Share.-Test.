@@ -1,16 +1,14 @@
-// Serves the itms-services manifest.plist iOS needs for an over-the-air .ipa install. Tapping
-// "Install" on WatchPage navigates to itms-services://?action=download-manifest&url=<this
-// endpoint>; iOS fetches this manifest first, then follows the software-package url inside it
-// (our own /api/download-file, which already proxies Drive's bytes without Google's
-// account-picker interception) to pull down and install the .ipa itself.
-//
-// Falls back to placeholder bundle-identifier/version when extract-ipa-metadata.ts hasn't run
-// yet (or was skipped for a large file) - iOS doesn't use those fields for code-signing, only for
-// its own "is this app already installed" bookkeeping, so a placeholder still lets Install work.
+// Serves the itms-services manifest.plist iOS needs for an over-the-air .ipa install.
 import type { Config } from '@netlify/functions';
-import { getDriveAccessToken } from '../lib/googleDriveAuth';
-
-const DRIVE_API = 'https://www.googleapis.com/drive/v3';
+import {
+  getB2Auth,
+  resolveB2Bucket,
+  b2GetFileInfo,
+  getBuildFolderPrefix,
+  readSidecarMetadata,
+  writeSidecarMetadata,
+  decodeFileInfo,
+} from '../lib/b2Auth';
 
 function escapeXml(value: string): string {
   return value
@@ -28,35 +26,30 @@ export default async (req: Request) => {
     return new Response('Missing id', { status: 400 });
   }
 
-  let token: string;
+  let auth;
+  let bucket;
   try {
-    token = await getDriveAccessToken();
+    auth = await getB2Auth();
+    bucket = await resolveB2Bucket(auth);
   } catch (err) {
-    console.error('Failed to mint Drive access token:', err);
+    console.error('[IpaManifest] B2 auth error:', err);
     return new Response('Server not configured', { status: 500 });
   }
 
-  const metaRes = await fetch(
-    `${DRIVE_API}/files/${encodeURIComponent(fileId)}?fields=name,properties,appProperties,trashed&supportsAllDrives=true`,
-    { headers: { Authorization: `Bearer ${token}` } }
-  );
-  if (!metaRes.ok) {
+  const file = await b2GetFileInfo(auth, fileId);
+  if (!file || file.action === 'hide') {
     return new Response('File not found', { status: 404 });
   }
-  const file = await metaRes.json();
-  if (file.trashed) {
-    return new Response('File has been removed', { status: 404 });
-  }
 
-  const props = { ...file.appProperties, ...file.properties };
-  const originalName: string = props.original_name || file.name || 'app.ipa';
-  
+  const buildPrefix = getBuildFolderPrefix(file.fileName);
+  const sidecar = await readSidecarMetadata(auth, bucket.bucketId, buildPrefix);
+  const props = { ...decodeFileInfo(file.fileInfo), ...(sidecar || {}) };
+  const originalName: string = props.original_name || file.fileName.split('/').pop() || 'app.ipa';
+
   let bundleId = props.builddrop_bundle_id;
   let bundleVersion = props.builddrop_bundle_version;
   let title = props.builddrop_app_name || originalName.replace(/\.ipa$/i, '');
 
-  // iOS OTA installs fail if manifest bundle-identifier does not match Info.plist.
-  // Dynamically extract real bundleId from .ipa if missing or placeholder.
   if (!bundleId || bundleId.startsWith('com.builddrop.')) {
     try {
       const AppInfoParser: any = (await import('app-info-parser')).default || (await import('app-info-parser'));
@@ -67,10 +60,10 @@ export default async (req: Request) => {
       const { tmpdir } = await import('os');
       const { join } = await import('path');
 
-      const tmpPath = join(tmpdir(), `ipa-manifest-${fileId}-${Date.now()}.ipa`);
+      const tmpPath = join(tmpdir(), `ipa-manifest-${fileId.slice(-12)}-${Date.now()}.ipa`);
       const fileRes = await fetch(
-        `${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`,
-        { headers: { Authorization: `Bearer ${token}` } }
+        `${auth.downloadUrl}/b2api/v2/b2_download_file_by_id?fileId=${encodeURIComponent(fileId)}`,
+        { headers: { Authorization: auth.authorizationToken } }
       );
 
       if (fileRes.ok && fileRes.body) {
@@ -87,21 +80,16 @@ export default async (req: Request) => {
             title = result.CFBundleDisplayName || result.CFBundleName;
           }
 
-          // Save extracted properties back to Drive asynchronously
-          const propertiesToSave: Record<string, string> = { builddrop_bundle_id: bundleId.slice(0, 100) };
-          if (bundleVersion) propertiesToSave.builddrop_bundle_version = bundleVersion.slice(0, 50);
-          if (title) propertiesToSave.builddrop_app_name = title.slice(0, 100);
+          const updates: Record<string, string> = { builddrop_bundle_id: bundleId.slice(0, 100) };
+          if (bundleVersion) updates.builddrop_bundle_version = bundleVersion.slice(0, 50);
+          if (title) updates.builddrop_app_name = title.slice(0, 100);
 
-          fetch(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?supportsAllDrives=true`, {
-            method: 'PATCH',
-            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ properties: propertiesToSave }),
-          }).catch(() => {});
+          writeSidecarMetadata(auth, bucket.bucketId, buildPrefix, updates).catch(() => {});
         }
         await unlink(tmpPath).catch(() => {});
       }
     } catch (err) {
-      console.warn('Dynamic bundleId extraction in ipa-manifest warning:', err);
+      console.warn('[IpaManifest] Dynamic bundleId extraction warning:', err);
     }
   }
 

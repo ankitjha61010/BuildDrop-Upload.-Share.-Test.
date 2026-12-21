@@ -1,10 +1,13 @@
-// Netlify Function: retrieves metadata for a Google Drive file using the site owner's OAuth token.
-// Allows any recipient with a share link to view complete build metadata (app name, icon, bundle ID,
-// version, file size, expiration) without requiring a public VITE_GOOGLE_API_KEY environment variable.
+// Netlify Function: retrieves metadata for a Backblaze B2 file using the site owner's B2 credentials.
 import type { Config } from '@netlify/functions';
-import { getDriveAccessToken } from '../lib/googleDriveAuth';
-
-const DRIVE_API = 'https://www.googleapis.com/drive/v3';
+import {
+  getB2Auth,
+  resolveB2Bucket,
+  b2GetFileInfo,
+  getBuildFolderPrefix,
+  readSidecarMetadata,
+  decodeFileInfo,
+} from '../lib/b2Auth';
 
 export default async (req: Request) => {
   const url = new URL(req.url);
@@ -14,32 +17,37 @@ export default async (req: Request) => {
     return new Response('Missing file ID', { status: 400 });
   }
 
-  let token: string;
+  let auth;
+  let bucket;
   try {
-    token = await getDriveAccessToken();
+    auth = await getB2Auth();
+    bucket = await resolveB2Bucket(auth);
   } catch (err) {
-    console.error('[GetMetadata] Failed to get Drive access token:', err);
+    console.error('[GetMetadata] B2 auth error:', err);
     return new Response('Server auth configuration error', { status: 500 });
   }
 
   try {
-    const res = await fetch(
-      `${DRIVE_API}/files/${encodeURIComponent(fileId)}?fields=id,name,size,mimeType,createdTime,thumbnailLink,webContentLink,webViewLink,properties,appProperties,trashed&supportsAllDrives=true`,
-      { headers: { Authorization: `Bearer ${token}` } }
-    );
-
-    if (res.status === 404) {
+    const file = await b2GetFileInfo(auth, fileId);
+    if (!file || file.action === 'hide') {
       return Response.json({ error: 'File not found or deleted from storage', trashed: true }, { status: 404 });
     }
 
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      console.error('[GetMetadata] Drive API returned error:', res.status, errText);
-      return new Response('Failed to retrieve file metadata from Drive', { status: 502 });
-    }
+    const baseProps = decodeFileInfo(file.fileInfo);
+    const buildPrefix = getBuildFolderPrefix(file.fileName);
+    const sidecar = await readSidecarMetadata(auth, bucket.bucketId, buildPrefix);
+    const props = { ...baseProps, ...(sidecar || {}) };
+    const baseName = file.fileName.split('/').pop() || 'Shared File';
 
-    const file = await res.json();
-    return Response.json(file);
+    return Response.json({
+      id: file.fileId,
+      name: props.original_name || baseName,
+      size: String(file.contentLength || 0),
+      mimeType: file.contentType || 'application/octet-stream',
+      createdTime: new Date(file.uploadTimestamp || Date.now()).toISOString(),
+      properties: props,
+      trashed: false,
+    });
   } catch (err: any) {
     console.error('[GetMetadata] Unexpected error:', err);
     return new Response(err?.message || 'Server error', { status: 500 });

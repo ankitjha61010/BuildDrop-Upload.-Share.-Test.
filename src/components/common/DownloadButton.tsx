@@ -46,7 +46,7 @@ export const DownloadButton: React.FC<DownloadButtonProps> = ({
       showToast('Download Started', 'Your file is downloading.', 'success');
     } catch (err: any) {
       console.error('Download error:', err);
-      showToast('Download Failed', err.message || 'Unable to download file from Google Drive.', 'error');
+      showToast('Download Failed', err.message || 'Unable to download file from Backblaze B2.', 'error');
     } finally {
       setTimeout(() => setDownloading(false), 2000);
     }

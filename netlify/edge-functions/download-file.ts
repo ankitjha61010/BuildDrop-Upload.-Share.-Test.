@@ -1,17 +1,7 @@
-// Streams a Drive file's bytes through our own domain instead of redirecting the browser to
-// drive.google.com. That redirect is what was breaking mobile downloads: drive.google.com is a
-// verified Android App Link for the Google Drive app, so a plain navigation to it gets
-// intercepted by the OS, which shows an account-picker / "open with Drive" prompt instead of
-// just saving the file. Requests to our own origin never trigger that interception.
-//
-// Runs as a Netlify Edge Function (Deno runtime) rather than a regular Function because a
-// standard Lambda-based function both has a response size cap and buffers the whole body in
-// memory - neither works for multi-GB video files. Edge Functions can stream the response body
-// straight through as it arrives from Drive.
+// Streams a Backblaze B2 file's bytes through our own domain with full Range support
+// for iOS OTA installs (.ipa), video streaming, and mobile downloads.
 import type { Config, Context } from '@netlify/edge-functions';
-import { getDriveAccessToken } from '../lib/googleDriveAuth.ts';
-
-const DRIVE_API = 'https://www.googleapis.com/drive/v3';
+import { getB2Auth } from '../lib/b2Auth.ts';
 
 export default async (request: Request, context: Context) => {
   try {
@@ -23,41 +13,40 @@ export default async (request: Request, context: Context) => {
       return new Response('Missing id', { status: 400 });
     }
 
-    let token: string;
+    let auth;
     try {
-      token = await getDriveAccessToken();
+      auth = await getB2Auth();
     } catch (err) {
-      console.error('Failed to mint Drive access token:', err);
+      console.error('[DownloadFile] B2 auth error:', err);
       return new Response('Server not configured', { status: 500 });
     }
 
-    const driveHeaders: Record<string, string> = {
-      Authorization: `Bearer ${token}`,
+    const b2Headers: Record<string, string> = {
+      Authorization: auth.authorizationToken,
     };
 
-    // Forward Range header for iOS OTA installs (.ipa) and resumable/segmented media downloads
     const clientRange = request.headers.get('Range');
     if (clientRange) {
-      driveHeaders['Range'] = clientRange;
+      b2Headers['Range'] = clientRange;
     }
 
-    const driveRes = await fetch(
-      `${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`,
-      { headers: driveHeaders }
+    const b2Res = await fetch(
+      `${auth.downloadUrl}/b2api/v2/b2_download_file_by_id?fileId=${encodeURIComponent(fileId)}`,
+      { headers: b2Headers }
     );
 
-    if (!driveRes.ok || !driveRes.body) {
-      const detail = await driveRes.text().catch(() => '');
-      console.error('Drive media fetch failed:', driveRes.status, detail);
-      return new Response(`Failed to fetch file from Drive (HTTP ${driveRes.status}): ${detail}`, {
-        status: driveRes.status === 404 ? 404 : 502,
+    if (!b2Res.ok || !b2Res.body) {
+      const detail = await b2Res.text().catch(() => '');
+      console.error('[DownloadFile] B2 fetch failed:', b2Res.status, detail);
+      return new Response(`Failed to fetch file from Backblaze B2 (HTTP ${b2Res.status}): ${detail}`, {
+        status: b2Res.status === 404 ? 404 : 502,
         headers: { 'Content-Type': 'text/plain' },
       });
     }
 
-    const length = driveRes.headers.get('Content-Length');
+    const length = b2Res.headers.get('Content-Length');
     const shouldConsumeOnComplete = url.searchParams.get('consume') === '1';
-    let responseBody: ReadableStream = driveRes.body;
+    let responseBody: ReadableStream = b2Res.body;
 
     if (shouldConsumeOnComplete) {
       let transferredBytes = 0;
@@ -79,37 +68,40 @@ export default async (request: Request, context: Context) => {
           }
         },
       });
-      responseBody = driveRes.body.pipeThrough(transformStream);
+      responseBody = b2Res.body.pipeThrough(transformStream);
     }
 
     const isInline = url.searchParams.get('inline') === '1';
     const asciiName = requestedName.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, "'");
     const headers = new Headers();
 
-    let contentType = driveRes.headers.get('Content-Type') || 'application/octet-stream';
+    let contentType = b2Res.headers.get('Content-Type') || 'application/octet-stream';
     if (isInline && (contentType.includes('octet-stream') || contentType === 'application/octet-stream')) {
       contentType = 'image/png';
     }
     headers.set('Content-Type', contentType);
-    
+
     if (length) headers.set('Content-Length', length);
 
-    const contentRange = driveRes.headers.get('Content-Range');
+    const contentRange = b2Res.headers.get('Content-Range');
     if (contentRange) headers.set('Content-Range', contentRange);
 
-    const acceptRanges = driveRes.headers.get('Accept-Ranges');
+    const acceptRanges = b2Res.headers.get('Accept-Ranges');
     if (acceptRanges) headers.set('Accept-Ranges', acceptRanges);
 
     if (isInline) {
       headers.set('Content-Disposition', 'inline');
     } else {
-      headers.set('Content-Disposition', `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(requestedName)}`);
+      headers.set(
+        'Content-Disposition',
+        `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(requestedName)}`
+      );
     }
     headers.set('Cache-Control', 'public, max-age=86400');
 
-    return new Response(responseBody, { status: driveRes.status, headers });
+    return new Response(responseBody, { status: b2Res.status, headers });
   } catch (err: any) {
-    console.error('Edge function download-file exception:', err);
+    console.error('[DownloadFile] Edge function exception:', err);
     return new Response(err?.message || 'Internal Edge Function Error', { status: 500 });
   }
 };
