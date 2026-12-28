@@ -23,6 +23,9 @@ import {
   Clock,
 } from 'lucide-react';
 
+const MAX_PREVIEW_BYTES = 100 * 1024 * 1024; // 100 MB — skip <video>/<img> blob previews above this to prevent mobile OOM crashes
+const MAX_CLIENT_PARSE_BYTES = 250 * 1024 * 1024; // 250 MB — skip client-side IPA/APK zip parsing above this
+
 interface FileUploaderProps {
   targetFolder?: string;
   showTargetFolderDropdown?: boolean;
@@ -133,8 +136,10 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ targetFolder, showTa
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      handleFileSelection(e.target.files[0]);
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (file) {
+      handleFileSelection(file);
     }
   };
 
@@ -164,7 +169,7 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ targetFolder, showTa
     const category = getFileTypeMeta(file.name, file.type).category;
     setFileCategory(category);
 
-    if (category === 'video' || category === 'image') {
+    if ((category === 'video' || category === 'image') && file.size <= MAX_PREVIEW_BYTES) {
       try {
         const url = URL.createObjectURL(file);
         setVideoPreviewUrl(url);
@@ -175,8 +180,8 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ targetFolder, showTa
       setVideoPreviewUrl(null);
     }
 
-    // Immediately extract app info for IPA / APK files using browser bundle
-    if (/\.(ipa|apk)$/i.test(file.name)) {
+    // Immediately extract app info for IPA / APK files using browser bundle (skip huge files to avoid mobile OOM)
+    if (/\.(ipa|apk)$/i.test(file.name) && file.size <= MAX_CLIENT_PARSE_BYTES) {
       import('app-info-parser/dist/app-info-parser.js').then(async (module) => {
         try {
           const AppInfoParserModule = module.default || (module as any).AppInfoParser || (window as any).AppInfoParser;
@@ -296,6 +301,7 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ targetFolder, showTa
       file: selectedFile,
       targetFolder: activeTargetFolder,
       description: description.trim() || undefined,
+      extractedMeta: parsedFileMeta || undefined,
       onProgress: (info) => {
         setProgressInfo(info);
       },
@@ -504,6 +510,7 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ targetFolder, showTa
                             className="w-full h-full object-contain"
                             controls
                             playsInline
+                            preload="metadata"
                           />
                         ) : videoPreviewUrl && fileCategory === 'image' ? (
                           <img

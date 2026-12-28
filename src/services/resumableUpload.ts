@@ -6,12 +6,22 @@ import { getOrCreateUserId } from '../utils/userId';
 export const MAX_FILE_SIZE_BYTES = 12 * 1024 * 1024 * 1024; // 12 GB exactly
 export const CHUNK_SIZE = 8 * 1024 * 1024; // 8 MB chunk size (>= 5 MB minimum for B2 large file parts)
 export const EXPIRATION_DURATION_MS = 12 * 24 * 60 * 60 * 1000; // 12 Days (288 hours) in milliseconds
+const MAX_CLIENT_PARSE_BYTES = 250 * 1024 * 1024; // 250 MB
+
+export interface ExtractedAppMeta {
+  appName?: string;
+  bundleId?: string;
+  bundleVersion?: string;
+  buildNumber?: string;
+  appIcon?: string;
+}
 
 export interface ResumableUploadOptions {
   file: File;
   onProgress?: (progress: UploadProgressInfo) => void;
   targetFolder?: string;
   description?: string;
+  extractedMeta?: ExtractedAppMeta;
 }
 
 interface InitUploadResponse {
@@ -65,6 +75,9 @@ export class ResumableUploader {
     this.onProgress = options.onProgress;
     this.targetFolder = options.targetFolder;
     this.description = options.description;
+    if (options.extractedMeta) {
+      this.extractedMeta = options.extractedMeta;
+    }
   }
 
   public validateFile(): { valid: boolean; error?: string } {
@@ -93,8 +106,14 @@ export class ResumableUploader {
     this.partSha1Array = [];
     this.notifyProgress('preparing', 0, 0, 0, 0);
 
-    // Extract app logo, name, bundleId, version, buildNumber client-side
-    if (/\.(ipa|apk)$/i.test(this.file.name)) {
+    // Extract app logo, name, bundleId, version, buildNumber client-side (skip huge files to prevent mobile OOM)
+    const hasPreExtractedMeta = Boolean(
+      this.extractedMeta.appName ||
+        this.extractedMeta.bundleId ||
+        this.extractedMeta.bundleVersion ||
+        this.extractedMeta.appIcon
+    );
+    if (!hasPreExtractedMeta && /\.(ipa|apk)$/i.test(this.file.name) && this.file.size <= MAX_CLIENT_PARSE_BYTES) {
       try {
         const parserModule = await import('app-info-parser/dist/app-info-parser.js');
         const AppInfoParserModule =

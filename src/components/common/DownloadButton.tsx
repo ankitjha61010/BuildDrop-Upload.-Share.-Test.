@@ -25,7 +25,7 @@ export const DownloadButton: React.FC<DownloadButtonProps> = ({
     e.stopPropagation();
 
     if (disabled || video.isExpired) {
-      showToast('Video Expired', 'This video has reached its 5-hour limit and cannot be downloaded.', 'warning');
+      showToast('File Expired', 'This file has reached its 12-day limit and cannot be downloaded.', 'warning');
       return;
     }
 

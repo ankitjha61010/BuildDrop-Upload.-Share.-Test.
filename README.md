@@ -8,7 +8,7 @@
 ## 🌟 Key Features
 
 1. **12 GB Resumable Chunked Uploads**
-   - 8 MB chunked uploads straight from the browser to Google Drive's resumable upload API.
+   - 8 MB chunked uploads straight from the browser to Backblaze B2's resumable upload API.
    - Pause/resume, live speed + ETA, automatic retry with exponential backoff.
    - Accepts any file type (APK, ZIP, video, docs, images, anything).
 
@@ -17,7 +17,7 @@
    - Neither the uploader nor the recipient ever needs a Google account or sees any credentials.
 
 3. **One-Time / 12-Day Ephemeral Links**
-   - Every upload gets a 12-day expiration window, and is deleted from Drive immediately after the first successful download.
+   - Every upload gets a 12-day expiration window, and is deleted from Backblaze B2 immediately after the first successful download.
    - Live countdown timer on the share page.
 
 4. **Instant QR Code & Link Sharing**
