@@ -1,12 +1,19 @@
 import QRCode from 'qrcode';
-import { encodeFileId } from '../utils/urlSecurity';
+import { encodeFileId, isShortCode } from '../utils/urlSecurity';
 
 export class QRService {
   /**
-   * Generates public File Share URL without exposing any internal storage IDs
+   * Generates public File Share URL using a 6-character short code when available,
+   * falling back to an obfuscated token URL.
    */
-  public getFileUrl(fileId: string): string {
+  public getFileUrl(fileId: string, shortCode?: string): string {
     const origin = window.location.origin;
+    if (shortCode && isShortCode(shortCode)) {
+      return `${origin}/${shortCode.toLowerCase()}`;
+    }
+    if (isShortCode(fileId)) {
+      return `${origin}/${fileId.toLowerCase()}`;
+    }
     const secureToken = encodeFileId(fileId);
     return `${origin}/file/${encodeURIComponent(secureToken)}`;
   }
@@ -34,7 +41,7 @@ export class QRService {
   /**
    * Triggers browser download for generated QR code image
    */
-  public downloadQRImage(dataUrl: string, filename: string = 'builddrop-file-qr.png'): void {
+  public downloadQRImage(dataUrl: string, filename: string = 'build-drop-air-qr.png'): void {
     const a = document.createElement('a');
     a.href = dataUrl;
     a.download = filename;

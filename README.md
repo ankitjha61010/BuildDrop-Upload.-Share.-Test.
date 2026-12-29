@@ -1,7 +1,7 @@
-# BuildDrop — Upload. Share. Test.
+# Build Drop Air — Upload. Share. Test.
 
-> **Frontend-first file drop & sharing app, backed by Google Drive**
-> Upload any file (APK, ZIP, video, docs, anything) up to 12 GB, get a shareable link/QR code, and let it auto-delete after a 12-day window or the first download. Deployed as a static site + Netlify Functions.
+> **Frontend-first file drop & sharing app, backed by Backblaze B2**
+> Upload any file (IPA, APK, ZIP, video, docs, anything) up to 12 GB, get a short shareable link (`/<shortCode>`) and QR code, and let it auto-delete after a 12-day window. Deployed as a static site + Netlify Functions.
 
 ---
 
@@ -10,18 +10,18 @@
 1. **12 GB Resumable Chunked Uploads**
    - 8 MB chunked uploads straight from the browser to Backblaze B2's resumable upload API.
    - Pause/resume, live speed + ETA, automatic retry with exponential backoff.
-   - Accepts any file type (APK, ZIP, video, docs, images, anything).
+   - Accepts any file type (IPA, APK, ZIP, video, docs, images, anything).
 
 2. **No Sign-In Required, for Anyone**
-   - Uploads and downloads are proxied through server-side Netlify Functions that hold the site owner's own Google OAuth refresh token.
-   - Neither the uploader nor the recipient ever needs a Google account or sees any credentials.
+   - Uploads and downloads are proxied through server-side Netlify Functions that hold the site owner's Backblaze B2 credentials.
+   - Neither the uploader nor the recipient ever needs an account or sees any credentials.
 
-3. **One-Time / 12-Day Ephemeral Links**
-   - Every upload gets a 12-day expiration window, and is deleted from Backblaze B2 immediately after the first successful download.
+3. **12-Day Ephemeral Links**
+   - Every public upload gets a 12-day expiration window, and is automatically cleaned up from Backblaze B2 after expiration.
    - Live countdown timer on the share page.
 
-4. **Instant QR Code & Link Sharing**
-   - Generates a `/watch/:fileId` share link and matching QR code for every upload.
+4. **Instant Short Links & QR Code Sharing**
+   - Generates a short 6-character share link (`/<shortCode>`) and matching QR code for every upload.
    - No tokens or credentials embedded in the generated URL.
 
 ---
@@ -29,8 +29,8 @@
 ## 🏗️ Architecture
 
 - **Frontend**: React 18 + TypeScript + Tailwind, built with Vite.
-- **Backend**: Netlify Functions (`netlify/functions/`) + one Edge Function (`netlify/edge-functions/download-file.ts`), all using a single Google OAuth refresh token (`netlify/lib/googleDriveAuth.ts`) — never a service-account key, so it works even on Workspace orgs that block service-account key creation.
-- Files live in one shared "uploads" folder in the site owner's own Google Drive (see `VITE_UPLOADS_FOLDER_NAME` / `DRIVE_UPLOADS_FOLDER_ID`).
+- **Backend**: Netlify Functions (`netlify/functions/`) + Edge Functions (`netlify/edge-functions/`), backed by Backblaze B2 (`netlify/lib/b2Auth.ts`).
+- Files live in a private Backblaze B2 bucket managed by the site owner.
 
 ## 🚀 Local Development
 
@@ -43,18 +43,10 @@ Plain `npm run dev` (bare Vite) will NOT work for uploads/downloads — those en
 
 ### Environment variables (`.env`)
 ```env
-VITE_GOOGLE_CLIENT_ID=...          # unused by current server-side flow, kept for parity
-VITE_CENTRAL_FOLDER_ID=...
-VITE_UPLOADS_FOLDER_NAME=VidSetu_Uploads
-VITE_GOOGLE_API_KEY=...
-
-# Server-side only — powers uploads, the download proxy, and delete-after-download
-GOOGLE_OAUTH_CLIENT_ID=...
-GOOGLE_OAUTH_CLIENT_SECRET=...
-GOOGLE_OAUTH_REFRESH_TOKEN=...
+B2_KEY_ID=...
+B2_APPLICATION_KEY=...
+B2_BUCKET_NAME=...
 ```
-
-Your OAuth consent screen must be **Published (In production)**, not left in Testing — Testing-mode refresh tokens expire after 7 days regardless of use. The `drive.file` scope used here is not sensitive/restricted, so publishing doesn't require Google's verification review.
 
 ## 🌐 Deploy to Netlify
 
@@ -64,6 +56,6 @@ Your OAuth consent screen must be **Published (In production)**, not left in Tes
 
 ## 🔒 Security Architecture
 
-- **No client credentials**: only a public Client ID/API key ship to the browser; the actual Drive access token is minted server-side per request and never exposed.
-- **Clean share URLs**: `/watch/:fileId` carries only the Drive file ID.
+- **No client credentials**: Backblaze B2 credentials stay on the server and are never exposed to the browser.
+- **Clean short URLs**: `/<shortCode>` carries only a random 6-character code.
 - **Strict security headers**: configured in `netlify.toml`.

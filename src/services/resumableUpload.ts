@@ -437,7 +437,7 @@ export class ResumableUploader {
     this.currentByte = this.file.size;
     this.notifyProgress('completed', 100, this.file.size, 0, 0, undefined, fileData.id);
 
-    await fetchJson(
+    const finalizeRes = await fetchJson<{ success: boolean; shortCode?: string }>(
       '/api/finalize-upload',
       {
         method: 'POST',
@@ -475,6 +475,7 @@ export class ResumableUploader {
     const videoMeta: VideoMetadata = {
       id: fileData.id,
       driveFileId: fileData.id,
+      shortCode: finalizeRes?.shortCode || appProps.builddrop_short_code,
       name: fileData.name || this.file.name,
       originalFileName: this.file.name,
       size: this.file.size,

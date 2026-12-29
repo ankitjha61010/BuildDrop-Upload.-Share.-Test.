@@ -21,7 +21,7 @@ export const TermsPage: React.FC = () => {
             <FileText className="w-3.5 h-3.5" />
             <span>Legal Agreement</span>
           </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold text-white">Terms of Service for BuildDrop</h1>
+          <h1 className="text-3xl sm:text-4xl font-extrabold text-white">Terms of Service for Build Drop Air</h1>
           <p className="text-sm text-slate-400">Last updated: September 6, 2026</p>
         </div>
 
@@ -29,21 +29,21 @@ export const TermsPage: React.FC = () => {
           <section className="space-y-3">
             <h2 className="text-lg font-bold text-white">1. Acceptance of Terms</h2>
             <p>
-              By accessing and using BuildDrop, you agree to comply with and be bound by these Terms of Service.
+              By accessing and using Build Drop Air, you agree to comply with and be bound by these Terms of Service.
             </p>
           </section>
 
           <section className="space-y-3">
             <h2 className="text-lg font-bold text-white">2. User Content & Backblaze B2 Storage</h2>
             <p>
-              You retain ownership of all files and builds uploaded via BuildDrop. You are responsible for ensuring that your content complies with applicable copyright laws and Backblaze's Terms of Service.
+              You retain ownership of all files and builds uploaded via Build Drop Air. You are responsible for ensuring that your content complies with applicable copyright laws and Backblaze's Terms of Service.
             </p>
           </section>
 
           <section className="space-y-3">
             <h2 className="text-lg font-bold text-white">3. Disclaimer of Warranties</h2>
             <p>
-              BuildDrop is provided on an "AS IS" and "AS AVAILABLE" basis without warranties of any kind. BuildDrop does not host or store your media files on independent servers.
+              Build Drop Air is provided on an "AS IS" and "AS AVAILABLE" basis without warranties of any kind. Build Drop Air does not host or store your media files on independent servers.
             </p>
           </section>
         </div>

@@ -8,6 +8,8 @@ import {
   b2ListFileVersions,
   getBuildFolderPrefix,
   deleteBuildPrefix,
+  readSidecarMetadata,
+  deleteShortLink,
   decodeFileInfo,
 } from '../lib/b2Auth';
 
@@ -32,6 +34,7 @@ export default async () => {
     const activeFiles = allVersions.filter((f) => f.action === 'upload');
 
     for (const file of activeFiles) {
+      if (file.fileName.startsWith('_shortlinks/')) continue;
       const baseName = file.fileName.split('/').pop() || '';
       if (baseName === 'metadata.json' || (baseName.startsWith('icon_') && file.contentType.startsWith('image/'))) {
         continue;
@@ -53,6 +56,10 @@ export default async () => {
         console.log(`[Cleanup] Deleting expired build "${file.fileName}" (ID: ${file.fileId})`);
         const buildPrefix = getBuildFolderPrefix(file.fileName);
         if (buildPrefix) {
+          const sidecar = await readSidecarMetadata(auth, bucket.bucketId, buildPrefix).catch(() => null);
+          if (sidecar?.builddrop_short_code) {
+            await deleteShortLink(auth, bucket.bucketId, sidecar.builddrop_short_code).catch(() => {});
+          }
           await deleteBuildPrefix(auth, bucket.bucketId, buildPrefix);
           deletedCount++;
         }

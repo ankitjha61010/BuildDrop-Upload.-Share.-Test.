@@ -464,3 +464,113 @@ export function decodeFileInfo(fileInfo?: Record<string, string>): Record<string
   }
   return out;
 }
+
+const SHORTLINK_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789';
+const SHORTLINKS_PREFIX = '_shortlinks/';
+
+export function isShortCode(value: string): boolean {
+  return /^[a-z0-9]{6}$/i.test(value);
+}
+
+export function generateShortCode(length = 6): string {
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+  let code = '';
+  for (let i = 0; i < length; i++) {
+    code += SHORTLINK_CHARS[bytes[i] % SHORTLINK_CHARS.length];
+  }
+  return code;
+}
+
+export async function resolveShortCode(
+  auth: B2AuthContext,
+  bucket: B2BucketInfo,
+  shortCode: string
+): Promise<{ fileId: string; createdAt?: number } | null> {
+  if (!isShortCode(shortCode)) return null;
+  const normalized = shortCode.toLowerCase();
+  const fileName = `${SHORTLINKS_PREFIX}${normalized}.json`;
+
+  const res = await fetch(
+    `${auth.downloadUrl}/file/${encodeURIComponent(bucket.bucketName)}/${encodeB2FileNameHeader(fileName)}`,
+    {
+      headers: { Authorization: auth.authorizationToken },
+    }
+  );
+
+  if (!res.ok) return null;
+  try {
+    const data = await res.json();
+    if (data && typeof data.fileId === 'string' && data.fileId) {
+      return data;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function createShortLink(
+  auth: B2AuthContext,
+  bucket: B2BucketInfo,
+  fileId: string,
+  buildPrefix?: string
+): Promise<string> {
+  // Check if build already has a short code in sidecar metadata
+  if (buildPrefix) {
+    const existingSidecar = await readSidecarMetadata(auth, bucket.bucketId, buildPrefix);
+    if (existingSidecar?.builddrop_short_code && isShortCode(existingSidecar.builddrop_short_code)) {
+      return existingSidecar.builddrop_short_code.toLowerCase();
+    }
+  }
+
+  let shortCode = '';
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const candidate = generateShortCode(6);
+    const existing = await resolveShortCode(auth, bucket, candidate);
+    if (!existing) {
+      shortCode = candidate;
+      break;
+    }
+  }
+
+  if (!shortCode) {
+    shortCode = generateShortCode(6);
+  }
+
+  const payload = new TextEncoder().encode(
+    JSON.stringify({ fileId, createdAt: Date.now() })
+  );
+  await b2UploadSmallFile(
+    auth,
+    bucket.bucketId,
+    `${SHORTLINKS_PREFIX}${shortCode}.json`,
+    'application/json',
+    payload
+  );
+
+  if (buildPrefix) {
+    await writeSidecarMetadata(auth, bucket.bucketId, buildPrefix, {
+      builddrop_short_code: shortCode,
+    }).catch((err) => {
+      console.warn('[B2] Failed to save short code in sidecar:', err);
+    });
+  }
+
+  return shortCode;
+}
+
+export async function deleteShortLink(
+  auth: B2AuthContext,
+  bucketId: string,
+  shortCode?: string
+): Promise<void> {
+  if (!shortCode || !isShortCode(shortCode)) return;
+  const fileName = `${SHORTLINKS_PREFIX}${shortCode.toLowerCase()}.json`;
+  const versions = await b2ListFileVersions(auth, bucketId, fileName, 10);
+  for (const v of versions) {
+    if (v.fileName === fileName) {
+      await b2DeleteFileVersion(auth, v.fileId, v.fileName);
+    }
+  }
+}

@@ -1,11 +1,14 @@
-// Helper module for encrypting/obfuscating file IDs in public Watch URLs.
-// This prevents exposing raw internal Google Drive file IDs in public links.
+// Helper module for encrypting/obfuscating file IDs in public share URLs.
+// This prevents exposing raw internal Backblaze B2 file IDs in legacy public links.
 
 const SECRET_KEY = 'BuildDropShareKey2026';
 
+export function isShortCode(value: string): boolean {
+  return /^[a-z0-9]{6}$/i.test(value);
+}
+
 /**
- * Encrypts/obfuscates a Google Drive file ID into a URL-safe secure token.
- * E.g., '1Cr_Bq_WhPOz8ZxohmW7uy7uDFP29XZOy' -> 'bd_a1b2c3d4...'
+ * Encrypts/obfuscates a storage file ID into a URL-safe secure token.
  */
 export function encodeFileId(fileId: string): string {
   if (!fileId) return '';

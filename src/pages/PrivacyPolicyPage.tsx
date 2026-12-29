@@ -21,7 +21,7 @@ export const PrivacyPolicyPage: React.FC = () => {
             <Shield className="w-3.5 h-3.5" />
             <span>Legal & Privacy</span>
           </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold text-white">Privacy Policy for BuildDrop</h1>
+          <h1 className="text-3xl sm:text-4xl font-extrabold text-white">Privacy Policy for Build Drop Air</h1>
           <p className="text-sm text-slate-400">Last updated: September 6, 2026</p>
         </div>
 
@@ -32,7 +32,7 @@ export const PrivacyPolicyPage: React.FC = () => {
               1. Overview & Architecture
             </h2>
             <p>
-              BuildDrop ("we", "our", or "the application") is a file sharing and video streaming platform. BuildDrop does not own, run, or operate any custom backend database or intermediate media server for file content. All uploaded video and file data is stored exclusively in the operator's Backblaze B2 bucket, via a small server-side proxy that mediates every upload, download, and library listing.
+              Build Drop Air ("we", "our", or "the application") is a file sharing and video streaming platform. Build Drop Air does not own, run, or operate any custom backend database or intermediate media server for file content. All uploaded video and file data is stored exclusively in the operator's Backblaze B2 bucket, via a small server-side proxy that mediates every upload, download, and library listing.
             </p>
           </section>
 
@@ -42,7 +42,7 @@ export const PrivacyPolicyPage: React.FC = () => {
               2. No Account or Sign-In Required
             </h2>
             <p>
-              BuildDrop does not require visitors - whether uploading or downloading a file - to sign in or create any account. We collect no visitor profile, email, or personal identity of any kind. Uploads and downloads are handled entirely by a server-side credential that belongs to the site operator, never to the person using the site.
+              Build Drop Air does not require visitors - whether uploading or downloading a file - to sign in or create any account. We collect no visitor profile, email, or personal identity of any kind. Uploads and downloads are handled entirely by a server-side credential that belongs to the site operator, never to the person using the site.
             </p>
           </section>
 
@@ -62,7 +62,7 @@ export const PrivacyPolicyPage: React.FC = () => {
               4. Backblaze B2 Storage & Security
             </h2>
             <p>
-              BuildDrop uses Backblaze B2 Cloud Storage for encrypted, durable file storage and direct high-speed transfers. Access to stored builds is mediated through BuildDrop's server-side functions.
+              Build Drop Air uses Backblaze B2 Cloud Storage for encrypted, durable file storage and direct high-speed transfers. Access to stored builds is mediated through Build Drop Air's server-side functions.
             </p>
           </section>
 

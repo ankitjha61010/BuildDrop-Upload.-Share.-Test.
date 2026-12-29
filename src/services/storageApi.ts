@@ -124,6 +124,7 @@ export class StorageApiService {
     const meta: VideoMetadata = {
       id: file.id,
       driveFileId: file.id,
+      shortCode: appProps.builddrop_short_code || file.shortCode || fallbackLocal.shortCode,
       name: appProps.builddrop_display_name || file.name,
       originalFileName: appProps.original_name || file.name,
       size: parseInt(file.size || '0', 10),
@@ -235,6 +236,7 @@ export class StorageApiService {
     cache[meta.driveFileId] = {
       id: meta.id,
       driveFileId: meta.driveFileId,
+      shortCode: meta.shortCode,
       name: meta.name,
       originalFileName: meta.originalFileName,
       size: meta.size,

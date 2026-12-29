@@ -47,6 +47,7 @@ export default async (req: Request) => {
     );
 
     const buildFiles = activeFiles.filter((file) => {
+      if (file.fileName.startsWith('_shortlinks/')) return false;
       const baseName = file.fileName.split('/').pop() || '';
       if (baseName === 'metadata.json') return false;
       if (baseName.startsWith('icon_') && file.contentType.startsWith('image/')) return false;
@@ -88,6 +89,7 @@ export default async (req: Request) => {
       return {
         id: file.fileId,
         driveFileId: file.fileId,
+        shortCode: props.builddrop_short_code || undefined,
         name: displayName,
         originalFileName: props.original_name || baseName,
         size: file.contentLength || 0,

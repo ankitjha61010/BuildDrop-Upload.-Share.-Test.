@@ -85,7 +85,7 @@ export const HomePage: React.FC = () => {
             Engineered for Performance & Privacy
           </h2>
           <p className="text-sm text-slate-400 mt-2">
-            A comprehensive overview of BuildDrop frontend capabilities
+            A comprehensive overview of Build Drop Air frontend capabilities
           </p>
         </div>
 

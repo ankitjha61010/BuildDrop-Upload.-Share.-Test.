@@ -15,7 +15,7 @@ export const Header: React.FC = () => {
           </div>
           <div className="flex flex-col">
             <span className="text-lg font-black tracking-tight text-white flex items-center gap-1.5">
-              BuildDrop
+              Build Drop Air
             </span>
             <span className="text-[10px] text-slate-400 font-medium -mt-1 hidden sm:block">
               Fast & Private File Sharing

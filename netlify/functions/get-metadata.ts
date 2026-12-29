@@ -7,13 +7,15 @@ import {
   getBuildFolderPrefix,
   readSidecarMetadata,
   decodeFileInfo,
+  isShortCode,
+  resolveShortCode,
 } from '../lib/b2Auth';
 
 export default async (req: Request) => {
   const url = new URL(req.url);
-  const fileId = url.searchParams.get('id');
+  const rawId = url.searchParams.get('id');
 
-  if (!fileId) {
+  if (!rawId) {
     return new Response('Missing file ID', { status: 400 });
   }
 
@@ -28,7 +30,19 @@ export default async (req: Request) => {
   }
 
   try {
-    const file = await b2GetFileInfo(auth, fileId);
+    let resolvedFileId = rawId;
+    let resolvedShortCode: string | undefined;
+
+    if (isShortCode(rawId)) {
+      const mapping = await resolveShortCode(auth, bucket, rawId);
+      if (!mapping) {
+        return Response.json({ error: 'File not found or deleted from storage', trashed: true }, { status: 404 });
+      }
+      resolvedFileId = mapping.fileId;
+      resolvedShortCode = rawId.toLowerCase();
+    }
+
+    const file = await b2GetFileInfo(auth, resolvedFileId);
     if (!file || file.action === 'hide') {
       return Response.json({ error: 'File not found or deleted from storage', trashed: true }, { status: 404 });
     }
@@ -41,6 +55,7 @@ export default async (req: Request) => {
 
     return Response.json({
       id: file.fileId,
+      shortCode: props.builddrop_short_code || resolvedShortCode,
       name: props.original_name || baseName,
       size: String(file.contentLength || 0),
       mimeType: file.contentType || 'application/octet-stream',

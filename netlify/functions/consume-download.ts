@@ -1,4 +1,4 @@
-// Deletes a build file and its entire build folder (icon + metadata sidecar) from Backblaze B2.
+// Deletes a build file and its entire build folder (icon + metadata sidecar + short link) from Backblaze B2.
 import type { Config } from '@netlify/functions';
 import {
   getB2Auth,
@@ -6,6 +6,8 @@ import {
   b2GetFileInfo,
   getBuildFolderPrefix,
   deleteBuildPrefix,
+  readSidecarMetadata,
+  deleteShortLink,
   decodeFileInfo,
 } from '../lib/b2Auth';
 
@@ -46,11 +48,15 @@ export default async (req: Request) => {
     );
 
     if (!isBuildDropFile) {
-      return new Response('This file is not managed by BuildDrop and cannot be deleted', { status: 403 });
+      return new Response('This file is not managed by Build Drop Air and cannot be deleted', { status: 403 });
     }
 
     const buildPrefix = getBuildFolderPrefix(file.fileName);
     if (buildPrefix) {
+      const sidecar = await readSidecarMetadata(auth, bucket.bucketId, buildPrefix).catch(() => null);
+      if (sidecar?.builddrop_short_code) {
+        await deleteShortLink(auth, bucket.bucketId, sidecar.builddrop_short_code).catch(() => {});
+      }
       await deleteBuildPrefix(auth, bucket.bucketId, buildPrefix);
     }
 

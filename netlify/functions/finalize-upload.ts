@@ -1,6 +1,13 @@
 // Post-upload finalization hook. Backblaze B2 files are served through our authenticated
-// /api/download-file proxy, so no per-file public ACL change is needed.
+// /api/download-file proxy, and this hook generates a 6-character short link for sharing.
 import type { Config } from '@netlify/functions';
+import {
+  getB2Auth,
+  resolveB2Bucket,
+  b2GetFileInfo,
+  getBuildFolderPrefix,
+  createShortLink,
+} from '../lib/b2Auth';
 
 export default async (req: Request) => {
   if (req.method !== 'POST') {
@@ -19,7 +26,18 @@ export default async (req: Request) => {
     return new Response('Missing fileId', { status: 400 });
   }
 
-  return Response.json({ success: true });
+  try {
+    const auth = await getB2Auth();
+    const bucket = await resolveB2Bucket(auth);
+    const file = await b2GetFileInfo(auth, fileId);
+    const buildPrefix = file ? getBuildFolderPrefix(file.fileName) : undefined;
+    const shortCode = await createShortLink(auth, bucket, fileId, buildPrefix);
+
+    return Response.json({ success: true, shortCode });
+  } catch (err) {
+    console.warn('[FinalizeUpload] Failed to generate short link:', err);
+    return Response.json({ success: true });
+  }
 };
 
 export const config: Config = {

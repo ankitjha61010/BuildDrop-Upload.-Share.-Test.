@@ -1,18 +1,7 @@
-export interface GoogleUser {
-  id: string;
-  name: string;
-  email: string;
-  picture: string;
-}
-
-export interface DriveFolder {
-  id: string;
-  name: string;
-}
-
 export interface VideoMetadata {
-  id: string; // Internal app/watch ID or Drive File ID
+  id: string; // Internal app/file ID
   driveFileId: string;
+  shortCode?: string;
   name: string;
   size: number;
   mimeType: string;

@@ -8,6 +8,8 @@ import {
   getBuildFolderPrefix,
   readSidecarMetadata,
   decodeFileInfo,
+  isShortCode,
+  resolveShortCode,
 } from '../lib/b2Auth.ts';
 
 const SECRET_KEY = 'BuildDropShareKey2026';
@@ -49,7 +51,27 @@ function replaceMetaContent(html: string, selector: RegExp, content: string): st
   return html.replace(selector, (_match, prefix) => `${prefix}${content}"`);
 }
 
+function extractShareToken(pathname: string): string {
+  if (pathname.startsWith('/file/')) {
+    return pathname.slice('/file/'.length).replace(/\/+$/, '');
+  }
+  if (pathname.startsWith('/watch/')) {
+    return pathname.slice('/watch/'.length).replace(/\/+$/, '');
+  }
+  const trimmed = pathname.replace(/^\/+|\/+$/g, '');
+  if (isShortCode(trimmed)) {
+    return trimmed;
+  }
+  return '';
+}
+
 export default async (request: Request, context: Context) => {
+  const url = new URL(request.url);
+  const rawToken = extractShareToken(url.pathname);
+  if (!rawToken) {
+    return context.next();
+  }
+
   const response = await context.next();
 
   const userAgent = request.headers.get('User-Agent') || '';
@@ -63,20 +85,24 @@ export default async (request: Request, context: Context) => {
   }
 
   try {
-    const url = new URL(request.url);
-    const rawToken = url.pathname.startsWith('/file/')
-      ? url.pathname.slice('/file/'.length)
-      : url.pathname.split('/watch/')[1] || '';
-    const fileId = decodeFileId(decodeURIComponent(rawToken));
+    const decodedToken = decodeURIComponent(rawToken);
+    let fileId = decodeFileId(decodedToken);
     if (!fileId) return response;
 
-    let title = 'BuildDrop — Upload. Share. Test.';
+    let title = 'Build Drop Air — Upload. Share. Test.';
     let description =
       'High-speed file uploading and sharing platform backed by Backblaze B2 and Netlify.';
     const image = `${url.origin}/og-image.png?v=2`;
 
     const auth = await getB2Auth();
     const bucket = await resolveB2Bucket(auth);
+
+    if (isShortCode(fileId)) {
+      const mapping = await resolveShortCode(auth, bucket, fileId);
+      if (!mapping) return response;
+      fileId = mapping.fileId;
+    }
+
     const file = await b2GetFileInfo(auth, fileId);
 
     if (file && file.action !== 'hide') {
@@ -84,8 +110,8 @@ export default async (request: Request, context: Context) => {
       const props = { ...decodeFileInfo(file.fileInfo), ...(sidecar || {}) };
       const baseName = file.fileName.split('/').pop() || 'Shared Build';
       const appName = props.builddrop_app_name || props.original_name || baseName;
-      title = `${appName} — BuildDrop`;
-      const rawDesc = props.builddrop_description || `Download "${appName}" - shared via BuildDrop.`;
+      title = `${appName} — Build Drop Air`;
+      const rawDesc = props.builddrop_description || `Download "${appName}" - shared via Build Drop Air.`;
       description = rawDesc.length > 200 ? `${rawDesc.slice(0, 197)}...` : rawDesc;
     }
 
@@ -116,5 +142,5 @@ export default async (request: Request, context: Context) => {
 };
 
 export const config: Config = {
-  path: ['/file/*', '/watch/*'],
+  path: '/*',
 };

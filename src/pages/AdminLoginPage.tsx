@@ -65,7 +65,7 @@ export const AdminLoginPage: React.FC = () => {
             Admin Portal Access
           </h2>
           <p className="text-slate-400 text-xs sm:text-sm">
-            Enter your credentials to access the private BuildDrop control panel.
+            Enter your credentials to access the private Build Drop Air control panel.
           </p>
         </div>
 

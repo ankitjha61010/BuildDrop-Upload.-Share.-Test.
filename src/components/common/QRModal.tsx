@@ -8,6 +8,7 @@ interface QRModalProps {
   isOpen: boolean;
   onClose: () => void;
   videoId: string;
+  shortCode?: string;
   videoTitle?: string;
 }
 
@@ -15,11 +16,12 @@ export const QRModal: React.FC<QRModalProps> = ({
   isOpen,
   onClose,
   videoId,
+  shortCode,
   videoTitle,
 }) => {
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
-  const fileUrl = qrService.getFileUrl(videoId);
+  const fileUrl = qrService.getFileUrl(videoId, shortCode);
 
   useEffect(() => {
     if (isOpen && videoId) {
@@ -41,7 +43,7 @@ export const QRModal: React.FC<QRModalProps> = ({
 
   const handleDownloadQR = () => {
     if (qrDataUrl) {
-      qrService.downloadQRImage(qrDataUrl, `builddrop-qr-${videoId}.png`);
+      qrService.downloadQRImage(qrDataUrl, `build-drop-air-qr-${shortCode || videoId}.png`);
     }
   };
 

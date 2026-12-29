@@ -5,7 +5,8 @@ import { storageApi, getDirectDownloadUrl } from '../services/storageApi';
 import { useToast } from '../context/ToastContext';
 import { expirationService } from '../services/expirationService';
 import { qrService } from '../services/qrService';
-import { decodeFileId } from '../utils/urlSecurity';
+import { decodeFileId, isShortCode } from '../utils/urlSecurity';
+import { NotFoundPage } from './NotFoundPage';
 import { VideoPlayer } from '../components/player/VideoPlayer';
 import { ExpiredFile } from '../components/player/ExpiredFile';
 import { LoadingState } from '../components/common/LoadingState';
@@ -41,9 +42,13 @@ export const FilePage: React.FC = () => {
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
+  const isValidRouteToken = Boolean(
+    routeFileId &&
+      (isShortCode(routeFileId) || routeFileId.startsWith('bd_') || routeFileId.startsWith('4_'))
+  );
+
   useEffect(() => {
-    if (!routeFileId) {
-      setError('Invalid or missing file ID.');
+    if (!routeFileId || !isValidRouteToken) {
       setIsLoading(false);
       return;
     }
@@ -83,7 +88,11 @@ export const FilePage: React.FC = () => {
     };
 
     loadVideo();
-  }, [routeFileId]);
+  }, [routeFileId, isValidRouteToken]);
+
+  if (!isValidRouteToken) {
+    return <NotFoundPage />;
+  }
 
   if (isLoading) {
     return (
@@ -114,7 +123,7 @@ export const FilePage: React.FC = () => {
     );
   }
 
-  const shareUrl = qrService.getFileUrl(video.id);
+  const shareUrl = qrService.getFileUrl(video.id, video.shortCode);
 
   // File type detection
   const fileName = video.originalFileName || video.name || '';

@@ -110,8 +110,8 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ targetFolder, showTa
     showToast('Cache Cleared', 'All local recent uploads history cleared.', 'info');
   };
 
-  const handleCopyRecentLink = (fileId: string) => {
-    const shareUrl = qrService.getFileUrl(fileId);
+  const handleCopyRecentLink = (fileId: string, shortCode?: string) => {
+    const shareUrl = qrService.getFileUrl(fileId, shortCode);
     navigator.clipboard.writeText(shareUrl);
     showToast('Link Copied', 'Share link copied to clipboard!', 'success');
   };
@@ -344,7 +344,7 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ targetFolder, showTa
     loadRecentUploads();
   };
 
-  const shareUrl = uploadedVideo ? qrService.getFileUrl(uploadedVideo.id) : '';
+  const shareUrl = uploadedVideo ? qrService.getFileUrl(uploadedVideo.id, uploadedVideo.shortCode) : '';
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
@@ -756,7 +756,7 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ targetFolder, showTa
                   {/* Actions: Copy Share Link & Delete */}
                   <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
                     <button
-                      onClick={() => handleCopyRecentLink(item.id)}
+                      onClick={() => handleCopyRecentLink(item.id, item.shortCode)}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 text-xs font-semibold border border-indigo-500/30 transition-all"
                       title="Copy Share Link"
                     >
@@ -765,7 +765,7 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ targetFolder, showTa
                     </button>
 
                     <a
-                      href={qrService.getFileUrl(item.id)}
+                      href={qrService.getFileUrl(item.id, item.shortCode)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition-colors"

@@ -30,6 +30,7 @@ import { ResumableUploader } from '../services/resumableUpload';
 interface AdminFileItem {
   id: string;
   driveFileId: string;
+  shortCode?: string;
   name: string;
   originalFileName: string;
   size: number;
@@ -213,7 +214,7 @@ export const AdminListPage: React.FC = () => {
 
         const newBuildMeta = await uploader.start();
 
-        // Delete old build file from Drive
+        // Delete old build file from storage
         await storageApi.consumeTemporaryDownload(editingFile.id).catch(() => { });
         targetFileId = newBuildMeta.id;
       }
@@ -409,7 +410,7 @@ export const AdminListPage: React.FC = () => {
       {/* File List */}
       {isLoading ? (
         <div className="py-20 glass-card rounded-3xl border border-slate-800">
-          <LoadingState message="Loading Drive Storage Files..." subMessage="Fetching files across public and private folders" />
+          <LoadingState message="Loading Storage Files..." subMessage="Fetching files across public and private folders" />
         </div>
       ) : filteredFiles.length === 0 ? (
         <div className="py-16 glass-card rounded-3xl border border-slate-800 text-center space-y-3">
@@ -495,7 +496,7 @@ export const AdminListPage: React.FC = () => {
                   {/* Actions */}
                   <div className="flex items-center gap-2 w-full sm:w-auto justify-end border-t sm:border-t-0 pt-3 sm:pt-0 border-slate-800">
                     <Link
-                      to={`/file/${encodeFileId(file.id)}`}
+                      to={file.shortCode ? `/${file.shortCode}` : `/file/${encodeFileId(file.id)}`}
                       target="_blank"
                       className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors"
                     >
