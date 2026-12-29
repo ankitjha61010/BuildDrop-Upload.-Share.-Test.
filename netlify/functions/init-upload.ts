@@ -12,7 +12,6 @@ import {
 
 const MAX_FILE_SIZE_BYTES = 12 * 1024 * 1024 * 1024; // 12 GB
 const CHUNK_SIZE = 8 * 1024 * 1024; // 8 MB (must be >= 5 MB for B2 large file parts)
-const EXPIRATION_DURATION_MS = 30 * 24 * 60 * 60 * 1000; // 1 month (30 days)
 
 function getUploadsFolderName(requestedName?: string): string {
   if (requestedName === 'Private_BuildDrop_Uploads' || requestedName === 'BuildDrop_Uploads') {
@@ -41,7 +40,8 @@ export default async (req: Request) => {
     appIcon: unknown,
     targetFolder: unknown,
     userId: unknown,
-    description: unknown;
+    description: unknown,
+    expirationDays: unknown;
 
   try {
     const body = await req.json();
@@ -56,6 +56,7 @@ export default async (req: Request) => {
     targetFolder = body?.targetFolder;
     userId = body?.userId;
     description = body?.description;
+    expirationDays = body?.expirationDays;
   } catch {
     return new Response('Invalid JSON body', { status: 400 });
   }
@@ -80,8 +81,11 @@ export default async (req: Request) => {
     return new Response(err?.message || 'Backblaze B2 not configured', { status: 500 });
   }
 
+  const allowedDays = [3, 12, 30];
+  const resolvedDays =
+    typeof expirationDays === 'number' && allowedDays.includes(expirationDays) ? expirationDays : 30;
   const createdAt = Date.now();
-  const expiresAt = createdAt + EXPIRATION_DURATION_MS;
+  const expiresAt = createdAt + resolvedDays * 24 * 60 * 60 * 1000;
   const rootFolder = getUploadsFolderName(typeof targetFolder === 'string' ? targetFolder : undefined);
   const resolvedUserId = sanitizePathSegment(
     typeof userId === 'string' && userId.trim() ? userId.trim() : 'user_default',

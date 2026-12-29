@@ -22,6 +22,7 @@ export interface ResumableUploadOptions {
   onProgress?: (progress: UploadProgressInfo) => void;
   targetFolder?: string;
   description?: string;
+  expirationDays?: number;
   extractedMeta?: ExtractedAppMeta;
 }
 
@@ -50,6 +51,7 @@ export class ResumableUploader {
   private onProgress?: (progress: UploadProgressInfo) => void;
   private targetFolder?: string;
   private description?: string;
+  private expirationDays: number = 30;
   private uploadMode: 'single' | 'multipart' = 'single';
   private b2FileId: string | null = null;
   private uploadUrl: string | null = null;
@@ -78,6 +80,9 @@ export class ResumableUploader {
     this.onProgress = options.onProgress;
     this.targetFolder = options.targetFolder;
     this.description = options.description;
+    if (options.expirationDays) {
+      this.expirationDays = options.expirationDays;
+    }
     if (options.extractedMeta) {
       this.extractedMeta = options.extractedMeta;
     }
@@ -249,6 +254,7 @@ export class ResumableUploader {
           appIcon: this.extractedMeta.appIcon,
           targetFolder: this.targetFolder,
           description: this.description,
+          expirationDays: this.expirationDays,
           userId,
         }),
       },
@@ -550,7 +556,8 @@ export class ResumableUploader {
       mimeType: fileData.mimeType || this.file.type || 'application/octet-stream',
       createdAt: parseInt(appProps.vidsetu_created_at || Date.now().toString(), 10),
       expiresAt: parseInt(
-        appProps.vidsetu_expires_at || (Date.now() + EXPIRATION_DURATION_MS).toString(),
+        appProps.vidsetu_expires_at ||
+          (Date.now() + this.expirationDays * 24 * 60 * 60 * 1000).toString(),
         10
       ),
       isExpired: false,

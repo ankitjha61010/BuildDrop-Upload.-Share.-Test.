@@ -46,6 +46,7 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ targetFolder, showTa
   const [uploaderInstance, setUploaderInstance] = useState<ResumableUploader | null>(null);
   const [isQRModalOpen, setIsQRModalOpen] = useState(false);
   const [activeTargetFolder, setActiveTargetFolder] = useState<string>(targetFolder || 'BuildDrop_Uploads');
+  const [expirationDays, setExpirationDays] = useState<number>(30);
   const [recentUploads, setRecentUploads] = useState<VideoMetadata[]>([]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -308,6 +309,7 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ targetFolder, showTa
       file: selectedFile,
       targetFolder: activeTargetFolder,
       description: description.trim() || undefined,
+      expirationDays,
       extractedMeta: parsedFileMeta || undefined,
       onProgress: (info) => {
         setProgressInfo(info);
@@ -348,6 +350,7 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ targetFolder, showTa
     setUploaderInstance(null);
     setUploadedVideo(null);
     setDescription('');
+    setExpirationDays(30);
     loadRecentUploads();
   };
 
@@ -673,43 +676,73 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ targetFolder, showTa
                           <span className="text-[11px] font-mono text-slate-400">6x Parallel</span>
                         </div>
 
-                        {/* Idle Projectile Preview */}
-                        <div className="px-4 py-4 rounded-2xl bg-[#090d1a] border border-slate-800/90 flex items-center justify-between gap-3">
-                          <div className="flex flex-col items-center gap-1 shrink-0">
-                            <div className="w-10 h-10 rounded-xl bg-indigo-500/15 border border-indigo-400/30 flex items-center justify-center text-indigo-300">
+                        <p className="text-xs text-slate-400 leading-relaxed">
+                          Uploads directly to Backblaze B2 cloud storage using 6 parallel streams with automatic{' '}
+                          {expirationDays === 30 ? '1-month' : `${expirationDays}-day`} expiration.
+                        </p>
+
+                        {/* Idle Cloud Sync Visual (activates when Start Upload is clicked) */}
+                        <div className="px-4 py-3.5 rounded-2xl bg-[#090d1a] border border-slate-800/90 flex items-center gap-4 opacity-75">
+                          <div className="relative w-14 h-14 shrink-0 flex items-center justify-center">
+                            <svg className="w-14 h-14 -rotate-90" viewBox="0 0 64 64">
+                              <circle
+                                cx="32"
+                                cy="32"
+                                r="26"
+                                fill="none"
+                                stroke="rgba(51, 65, 85, 0.5)"
+                                strokeWidth="4.5"
+                              />
+                            </svg>
+                            <div className="absolute inset-2 rounded-full bg-slate-800/60 text-slate-400 flex items-center justify-center">
                               <UploadCloud className="w-5 h-5" />
                             </div>
-                            <span className="text-[10px] text-slate-400">Device</span>
                           </div>
-                          <svg viewBox="0 0 220 48" className="flex-1 h-12 overflow-visible" preserveAspectRatio="none">
-                            <path
-                              d="M 6 38 Q 110 4 214 38"
-                              fill="none"
-                              stroke="rgba(99,102,241,0.4)"
-                              strokeWidth="2"
-                              strokeDasharray="5 5"
-                              strokeLinecap="round"
-                            />
-                          </svg>
-                          <div className="flex flex-col items-center gap-1 shrink-0">
-                            <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-300">
-                              <CheckCircle2 className="w-5 h-5" />
+
+                          <div className="flex-1 min-w-0 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-semibold text-slate-300 truncate">
+                                Ready to Sync
+                              </span>
+                              <span className="text-[11px] font-mono font-bold text-slate-400 shrink-0">
+                                0%
+                              </span>
                             </div>
-                            <span className="text-[10px] text-slate-400">Cloud</span>
+                            <div className="flex items-end gap-1 h-4">
+                              {[0.4, 0.75, 0.55, 0.95, 0.65, 0.85, 0.5, 0.9, 0.6, 0.8, 0.45, 0.7].map((_, idx) => (
+                                <span
+                                  key={idx}
+                                  className="flex-1 rounded-full bg-slate-700/60"
+                                  style={{ height: '30%' }}
+                                />
+                              ))}
+                            </div>
+                            <p className="text-[10px] text-slate-500 truncate">
+                              Click Start Upload to begin 6x parallel transfer
+                            </p>
                           </div>
                         </div>
 
                         <div className="grid grid-cols-3 gap-2 text-center text-[11px]">
-                          <div className="p-2 rounded-xl bg-slate-950/60 border border-slate-800/80">
+                          <div className="p-2 rounded-xl bg-slate-950/60 border border-slate-800/80 flex flex-col justify-center">
                             <span className="block font-bold text-slate-200">6x</span>
                             <span className="text-[10px] text-slate-400">Streams</span>
                           </div>
-                          <div className="p-2 rounded-xl bg-slate-950/60 border border-slate-800/80">
+                          <div className="p-2 rounded-xl bg-slate-950/60 border border-slate-800/80 flex flex-col justify-center">
                             <span className="block font-bold text-slate-200">Direct</span>
                             <span className="text-[10px] text-slate-400">B2 Cloud</span>
                           </div>
-                          <div className="p-2 rounded-xl bg-slate-950/60 border border-slate-800/80">
-                            <span className="block font-bold text-slate-200">1 Month</span>
+                          <div className="p-2 rounded-xl bg-slate-950/60 border border-indigo-500/30 flex flex-col justify-center">
+                            <select
+                              aria-label="Auto Expiry"
+                              value={expirationDays}
+                              onChange={(e) => setExpirationDays(Number(e.target.value))}
+                              className="w-full bg-transparent text-center font-bold text-indigo-300 text-[11px] focus:outline-none cursor-pointer"
+                            >
+                              <option value={3} className="bg-slate-900 text-slate-100">3 Days</option>
+                              <option value={12} className="bg-slate-900 text-slate-100">12 Days</option>
+                              <option value={30} className="bg-slate-900 text-slate-100">1 Month</option>
+                            </select>
                             <span className="text-[10px] text-slate-400">Auto Expiry</span>
                           </div>
                         </div>
