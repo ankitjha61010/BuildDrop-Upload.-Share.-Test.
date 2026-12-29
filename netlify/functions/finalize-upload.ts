@@ -29,14 +29,14 @@ export default async (req: Request) => {
   try {
     const auth = await getB2Auth();
     const bucket = await resolveB2Bucket(auth);
-    const file = await b2GetFileInfo(auth, fileId);
+    const file = await b2GetFileInfo(auth, fileId).catch(() => null);
     const buildPrefix = file ? getBuildFolderPrefix(file.fileName) : undefined;
     const shortCode = await createShortLink(auth, bucket, fileId, buildPrefix);
 
     return Response.json({ success: true, shortCode });
-  } catch (err) {
-    console.warn('[FinalizeUpload] Failed to generate short link:', err);
-    return Response.json({ success: true });
+  } catch (err: any) {
+    console.error('[FinalizeUpload] Failed to generate short link:', err);
+    return Response.json({ success: true, shortLinkError: err?.message || 'Unknown error' });
   }
 };
 

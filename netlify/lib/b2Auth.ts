@@ -262,14 +262,27 @@ export function encodeB2FileNameHeader(fileName: string): string {
 }
 
 export async function b2GetFileInfo(auth: B2AuthContext, fileId: string): Promise<B2FileVersion | null> {
-  const res = await fetch(`${auth.apiUrl}/b2api/v2/b2_get_file_info`, {
+  let activeAuth = auth;
+  let res = await fetch(`${activeAuth.apiUrl}/b2api/v2/b2_get_file_info`, {
     method: 'POST',
     headers: {
-      Authorization: auth.authorizationToken,
+      Authorization: activeAuth.authorizationToken,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({ fileId }),
   });
+
+  if (res.status === 401) {
+    activeAuth = await getB2Auth(true);
+    res = await fetch(`${activeAuth.apiUrl}/b2api/v2/b2_get_file_info`, {
+      method: 'POST',
+      headers: {
+        Authorization: activeAuth.authorizationToken,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ fileId }),
+    });
+  }
 
   if (res.status === 404) return null;
   if (!res.ok) {

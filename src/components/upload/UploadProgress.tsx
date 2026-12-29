@@ -108,51 +108,71 @@ export const UploadProgress: React.FC<UploadProgressProps> = ({
         </div>
 
         {/* Animated Transfer Stream */}
-        <div className="flex-1 relative h-8 flex items-center">
-          {/* Track line */}
-          <div className="w-full h-0.5 bg-slate-800 rounded-full overflow-hidden relative">
-            <div
-              className={`h-full transition-all duration-300 ${
-                status === 'failed'
-                  ? 'bg-rose-500/60 w-full'
-                  : status === 'completed'
-                    ? 'bg-emerald-500/80 w-full'
-                    : isPaused
-                      ? 'bg-amber-500/50'
-                      : 'bg-gradient-to-r from-indigo-500/40 via-sky-400/70 to-indigo-500/40 w-full'
-              }`}
-            />
-          </div>
+        <div className="flex-1 relative h-14 flex items-center">
+          {/* Flying file along curved projectile trajectory */}
+          <svg
+            viewBox="0 0 260 64"
+            className="w-full h-14 overflow-visible"
+            preserveAspectRatio="none"
+          >
+            <defs>
+              <linearGradient id="projGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#6366f1" stopOpacity="0.35" />
+                <stop offset="50%" stopColor="#38bdf8" stopOpacity="0.9" />
+                <stop offset="100%" stopColor="#10b981" stopOpacity="0.5" />
+              </linearGradient>
+              <filter id="fileGlow" x="-40%" y="-40%" width="180%" height="180%">
+                <feGaussianBlur stdDeviation="2.5" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
 
-          {/* Flying data packets while uploading */}
-          {isUploading && (
-            <div className="absolute inset-0 overflow-hidden pointer-events-none">
-              <div className="absolute top-1/2 -translate-y-1/2 w-full">
-                <div
-                  className="animate-transfer-packet flex items-center"
-                  style={{ animationDelay: '0s' }}
-                >
-                  <span className="w-2.5 h-2.5 rounded-full bg-sky-400 shadow-[0_0_10px_#38bdf8]" />
-                </div>
-              </div>
-              <div className="absolute top-1/2 -translate-y-1/2 w-full">
-                <div
-                  className="animate-transfer-packet flex items-center"
-                  style={{ animationDelay: '0.53s' }}
-                >
-                  <span className="w-2 h-2 rounded-full bg-indigo-400 shadow-[0_0_10px_#818cf8]" />
-                </div>
-              </div>
-              <div className="absolute top-1/2 -translate-y-1/2 w-full">
-                <div
-                  className="animate-transfer-packet flex items-center"
-                  style={{ animationDelay: '1.06s' }}
-                >
-                  <span className="w-2.5 h-2.5 rounded-full bg-cyan-300 shadow-[0_0_10px_#67e8f9]" />
-                </div>
-              </div>
-            </div>
-          )}
+            {/* Curved projectile trajectory arc */}
+            <path
+              d="M 10 50 Q 130 4 250 50"
+              fill="none"
+              stroke={
+                status === 'failed'
+                  ? 'rgba(244,63,94,0.45)'
+                  : status === 'completed'
+                    ? 'rgba(16,185,129,0.7)'
+                    : 'url(#projGrad)'
+              }
+              strokeWidth="2"
+              strokeDasharray={isUploading ? '5 5' : 'none'}
+              strokeLinecap="round"
+            />
+
+            {/* Animated file icon flying through the air on the projectile arc */}
+            {isUploading && (
+              <g filter="url(#fileGlow)">
+                <g transform="translate(-10, -12)">
+                  <rect
+                    x="0"
+                    y="0"
+                    width="20"
+                    height="24"
+                    rx="4"
+                    fill="#1e1b4b"
+                    stroke="#38bdf8"
+                    strokeWidth="1.5"
+                  />
+                  <path d="M12 0 L20 8 L12 8 Z" fill="#38bdf8" opacity="0.7" />
+                  <line x1="4" y1="12" x2="15" y2="12" stroke="#a5b4fc" strokeWidth="1.5" strokeLinecap="round" />
+                  <line x1="4" y1="16" x2="12" y2="16" stroke="#818cf8" strokeWidth="1.5" strokeLinecap="round" />
+                </g>
+                <animateMotion
+                  dur="1.7s"
+                  repeatCount="indefinite"
+                  path="M 10 50 Q 130 4 250 50"
+                  rotate="auto"
+                />
+              </g>
+            )}
+          </svg>
         </div>
 
         {/* Destination Cloud Server Node */}

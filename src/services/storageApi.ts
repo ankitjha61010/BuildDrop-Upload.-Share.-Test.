@@ -162,7 +162,8 @@ export class StorageApiService {
         } else if (res.status === 404) {
           throw new Error('This file has been removed or deleted from storage.');
         } else {
-          lastServerError = `HTTP ${res.status}`;
+          const detail = await res.text().catch(() => '');
+          lastServerError = detail ? `HTTP ${res.status}: ${detail.slice(0, 140)}` : `HTTP ${res.status}`;
         }
       } catch (err: any) {
         if (err?.message?.includes('removed or deleted')) {

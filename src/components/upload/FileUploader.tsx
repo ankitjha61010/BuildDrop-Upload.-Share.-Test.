@@ -490,9 +490,12 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ targetFolder, showTa
               </div>
             </div>
           ) : (
-            /* Selected File Details & Preview */
-            <div className="glass-card p-6 sm:p-8 rounded-3xl border border-slate-800 space-y-6">
-              <div className="flex flex-col md:flex-row gap-6 items-start">
+            /* Selected File Details & Preview - Left/Right Split Layout */
+            <div className="glass-card p-4 sm:p-6 rounded-3xl border border-slate-800">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                {/* Left Column: File Preview, Info & Description */}
+                <div className="lg:col-span-6 space-y-4">
+                  <div className="flex flex-row gap-4 items-start">
                 {/* Real Preview (video/image), App Icon, or File-Type Icon */}
                 {(() => {
                   const isIpa = isIpaFile(selectedFile.name);
@@ -510,7 +513,7 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ targetFolder, showTa
 
                   return (
                     <>
-                      <div className="w-full md:w-56 h-36 bg-[#0a0e17] rounded-2xl overflow-hidden border border-slate-800 relative flex items-center justify-center shrink-0">
+                      <div className="w-20 h-20 sm:w-28 sm:h-28 bg-[#0a0e17] rounded-2xl overflow-hidden border border-slate-800 relative flex items-center justify-center shrink-0">
                         {videoPreviewUrl && fileCategory === 'video' ? (
                           <video
                             src={videoPreviewUrl}
@@ -637,42 +640,69 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ targetFolder, showTa
                   onChange={(e) => setDescription(e.target.value.slice(0, 30000))}
                   disabled={Boolean(progressInfo && progressInfo.status !== 'failed' && progressInfo.status !== 'cancelled')}
                   placeholder="Add a note about this file - what it is, what changed, or anything the recipient should know"
-                  rows={4}
+                  rows={2}
                   maxLength={30000}
-                  className="w-full px-3.5 py-2.5 bg-[#090c13] border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition-all resize-y break-words [overflow-wrap:anywhere] disabled:opacity-50"
+                  className="w-full px-3.5 py-2 bg-[#090c13] border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition-all resize-y break-words [overflow-wrap:anywhere] disabled:opacity-50"
                 />
                 <p className="text-right text-[10px] text-slate-500 mt-1">{description.length}/30000</p>
               </div>
-
-              {/* Progress State while uploading */}
-              {progressInfo && (
-                <UploadProgress
-                  progressInfo={progressInfo}
-                  fileName={selectedFile.name}
-                  onPause={() => uploaderInstance?.pause()}
-                  onResume={() => uploaderInstance?.resume()}
-                  onCancel={handleCancelSelection}
-                />
-              )}
-
-              {/* Action Buttons when not in uploading loop */}
-              {(!progressInfo || progressInfo.status === 'failed' || progressInfo.status === 'cancelled') && (
-                <div className="flex flex-wrap items-center justify-end gap-3 pt-4 border-t border-slate-800">
-                  <button
-                    onClick={handleCancelSelection}
-                    className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium text-sm transition-colors"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={startUpload}
-                    className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold shadow-lg shadow-indigo-600/30 hover:shadow-indigo-500/50 transition-all text-sm"
-                  >
-                    <UploadCloud className="w-4 h-4" />
-                    <span>Start Chunked Upload</span>
-                  </button>
                 </div>
-              )}
+
+                {/* Right Column: Upload Progress & Controls */}
+                <div className="lg:col-span-6 space-y-4">
+                  {progressInfo ? (
+                    <UploadProgress
+                      progressInfo={progressInfo}
+                      fileName={selectedFile.name}
+                      onPause={() => uploaderInstance?.pause()}
+                      onResume={() => uploaderInstance?.resume()}
+                      onCancel={handleCancelSelection}
+                    />
+                  ) : (
+                    <div className="p-5 rounded-2xl bg-slate-900/60 border border-slate-800/90 flex flex-col justify-between gap-4">
+                      <div>
+                        <h4 className="text-sm font-bold text-white">Ready to Upload</h4>
+                        <p className="text-xs text-slate-400 mt-1">
+                          Uploads directly to cloud storage with parallel chunk acceleration and 1-month auto-expiration.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-slate-800">
+                        <button
+                          onClick={handleCancelSelection}
+                          className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium text-xs sm:text-sm transition-colors"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          onClick={startUpload}
+                          className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold shadow-lg shadow-indigo-600/30 hover:shadow-indigo-500/50 transition-all text-xs sm:text-sm"
+                        >
+                          <UploadCloud className="w-4 h-4" />
+                          <span>Start Chunked Upload</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {progressInfo && (progressInfo.status === 'failed' || progressInfo.status === 'cancelled') && (
+                    <div className="flex flex-wrap items-center justify-end gap-3">
+                      <button
+                        onClick={handleCancelSelection}
+                        className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium text-xs sm:text-sm transition-colors"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        onClick={startUpload}
+                        className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold shadow-lg shadow-indigo-600/30 hover:shadow-indigo-500/50 transition-all text-xs sm:text-sm"
+                      >
+                        <UploadCloud className="w-4 h-4" />
+                        <span>Retry Upload</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
           )}
         </>
