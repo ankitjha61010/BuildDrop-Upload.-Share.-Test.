@@ -78,6 +78,13 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ targetFolder, showTa
         if (res.status === 404) {
           storageApi.removeCachedMetadata(item.id);
           setRecentUploads((prev) => prev.filter((i) => i.id !== item.id));
+        } else if (res.ok) {
+          const fresh = await res.json();
+          if (fresh?.shortCode && fresh.shortCode !== item.shortCode) {
+            const updated = { ...item, shortCode: fresh.shortCode };
+            storageApi.cacheVideoMetadata(updated);
+            setRecentUploads((prev) => prev.map((i) => (i.id === item.id ? updated : i)));
+          }
         }
       } catch { }
     }
@@ -797,7 +804,7 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ targetFolder, showTa
             Privacy & Automatic Auto-Deletion Architecture
           </p>
           <p className="text-slate-400 leading-relaxed">
-            Build Drop Air transfers files directly with chunked upload acceleration without third-party servers. When the recipient downloads the file, it is automatically removed and the link expires.
+            Build Drop Air transfers files directly with chunked upload acceleration without third-party servers. Files are stored securely and automatically removed after the 1-month expiration window.
           </p>
         </div>
       </div>

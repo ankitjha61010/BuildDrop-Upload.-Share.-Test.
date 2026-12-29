@@ -32,29 +32,31 @@ export default async (request: Request) => {
       ? 'inline'
       : `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(requestedName)}`;
 
-    // Try direct signed Backblaze B2 download redirect so bytes don't double-hop through Netlify Edge
-    try {
-      const [file, bucket] = await Promise.all([
-        b2GetFileInfo(auth, fileId),
-        resolveB2Bucket(auth),
-      ]);
+    // Try direct signed Backblaze B2 download redirect for file downloads (skip for inline thumbnails/icons)
+    if (!isInline) {
+      try {
+        const [file, bucket] = await Promise.all([
+          b2GetFileInfo(auth, fileId),
+          resolveB2Bucket(auth),
+        ]);
 
-      if (!file || file.action === 'hide') {
-        return new Response('File not found', { status: 404 });
-      }
+        if (!file || file.action === 'hide') {
+          return new Response('File not found', { status: 404 });
+        }
 
-      const directUrl = await getSignedB2DownloadUrl(auth, bucket, file.fileName, contentDisposition, 3600);
-      if (directUrl) {
-        return new Response(null, {
-          status: 302,
-          headers: {
-            Location: directUrl,
-            'Cache-Control': 'private, max-age=300',
-          },
-        });
+        const directUrl = await getSignedB2DownloadUrl(auth, bucket, file.fileName, contentDisposition, 3600);
+        if (directUrl) {
+          return new Response(null, {
+            status: 302,
+            headers: {
+              Location: directUrl,
+              'Cache-Control': 'private, max-age=300',
+            },
+          });
+        }
+      } catch (redirectErr) {
+        console.warn('[DownloadFile] Direct B2 redirect failed, falling back to proxy:', redirectErr);
       }
-    } catch (redirectErr) {
-      console.warn('[DownloadFile] Direct B2 redirect failed, falling back to proxy:', redirectErr);
     }
 
     // Fallback: stream through Edge Function if direct signed URL generation fails

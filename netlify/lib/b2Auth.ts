@@ -547,17 +547,26 @@ export async function createShortLink(
 ): Promise<string> {
   // Check if build already has a short code in sidecar metadata
   if (buildPrefix) {
-    const existingSidecar = await readSidecarMetadata(auth, bucket.bucketId, buildPrefix);
-    if (existingSidecar?.builddrop_short_code && isShortCode(existingSidecar.builddrop_short_code)) {
-      return existingSidecar.builddrop_short_code.toLowerCase();
+    try {
+      const existingSidecar = await readSidecarMetadata(auth, bucket.bucketId, buildPrefix);
+      if (existingSidecar?.builddrop_short_code && isShortCode(existingSidecar.builddrop_short_code)) {
+        return existingSidecar.builddrop_short_code.toLowerCase();
+      }
+    } catch {
+      // Proceed to generate a new short code
     }
   }
 
   let shortCode = '';
   for (let attempt = 0; attempt < 5; attempt++) {
     const candidate = generateShortCode(6);
-    const existing = await resolveShortCode(auth, bucket, candidate);
-    if (!existing) {
+    try {
+      const existing = await resolveShortCode(auth, bucket, candidate);
+      if (!existing) {
+        shortCode = candidate;
+        break;
+      }
+    } catch {
       shortCode = candidate;
       break;
     }
