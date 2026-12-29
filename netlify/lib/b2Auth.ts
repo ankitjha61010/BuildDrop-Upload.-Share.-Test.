@@ -589,6 +589,47 @@ export async function createShortLink(
   return shortCode;
 }
 
+export async function getSignedB2DownloadUrl(
+  auth: B2AuthContext,
+  bucket: B2BucketInfo,
+  fileName: string,
+  contentDisposition?: string,
+  validDurationInSeconds = 3600
+): Promise<string | null> {
+  if (!bucket.bucketName) return null;
+
+  const body: Record<string, any> = {
+    bucketId: bucket.bucketId,
+    fileNamePrefix: fileName,
+    validDurationInSeconds,
+  };
+  if (contentDisposition) {
+    body.b2ContentDisposition = contentDisposition;
+  }
+
+  const authRes = await fetch(`${auth.apiUrl}/b2api/v2/b2_get_download_authorization`, {
+    method: 'POST',
+    headers: {
+      Authorization: auth.authorizationToken,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+
+  if (!authRes.ok) return null;
+  const authData = await authRes.json();
+  if (!authData?.authorizationToken) return null;
+
+  const params = new URLSearchParams({
+    Authorization: authData.authorizationToken,
+  });
+  if (contentDisposition) {
+    params.set('b2ContentDisposition', contentDisposition);
+  }
+
+  return `${auth.downloadUrl}/file/${encodeURIComponent(bucket.bucketName)}/${encodeB2FileNameHeader(fileName)}?${params.toString()}`;
+}
+
 export async function deleteShortLink(
   auth: B2AuthContext,
   bucketId: string,

@@ -8,6 +8,7 @@ import {
   readSidecarMetadata,
   writeSidecarMetadata,
   decodeFileInfo,
+  getSignedB2DownloadUrl,
 } from '../lib/b2Auth';
 
 function escapeXml(value: string): string {
@@ -28,15 +29,18 @@ export default async (req: Request) => {
 
   let auth;
   let bucket;
+  let file;
   try {
     auth = await getB2Auth();
-    bucket = await resolveB2Bucket(auth);
+    [bucket, file] = await Promise.all([
+      resolveB2Bucket(auth),
+      b2GetFileInfo(auth, fileId),
+    ]);
   } catch (err) {
-    console.error('[IpaManifest] B2 auth error:', err);
+    console.error('[IpaManifest] B2 auth/lookup error:', err);
     return new Response('Server not configured', { status: 500 });
   }
 
-  const file = await b2GetFileInfo(auth, fileId);
   if (!file || file.action === 'hide') {
     return new Response('File not found', { status: 404 });
   }
@@ -97,7 +101,13 @@ export default async (req: Request) => {
   bundleVersion = bundleVersion || '1.0.0';
 
   const downloadParams = new URLSearchParams({ id: fileId, name: originalName });
-  const ipaDownloadUrl = `${url.origin}/api/download-file?${downloadParams.toString()}`;
+  const fallbackUrl = `${url.origin}/api/download-file?${downloadParams.toString()}`;
+  const asciiName = originalName.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, "'");
+  const contentDisposition = `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(originalName)}`;
+  const directB2Url = await getSignedB2DownloadUrl(auth, bucket, file.fileName, contentDisposition, 3600).catch(
+    () => null
+  );
+  const ipaDownloadUrl = directB2Url || fallbackUrl;
 
   const plist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

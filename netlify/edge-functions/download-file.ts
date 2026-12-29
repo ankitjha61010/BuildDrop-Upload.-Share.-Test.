@@ -5,7 +5,7 @@ import {
   getB2Auth,
   resolveB2Bucket,
   b2GetFileInfo,
-  encodeB2FileNameHeader,
+  getSignedB2DownloadUrl,
 } from '../lib/b2Auth.ts';
 
 export default async (request: Request) => {
@@ -43,38 +43,15 @@ export default async (request: Request) => {
         return new Response('File not found', { status: 404 });
       }
 
-      if (bucket.bucketName) {
-        const authRes = await fetch(`${auth.apiUrl}/b2api/v2/b2_get_download_authorization`, {
-          method: 'POST',
+      const directUrl = await getSignedB2DownloadUrl(auth, bucket, file.fileName, contentDisposition, 3600);
+      if (directUrl) {
+        return new Response(null, {
+          status: 302,
           headers: {
-            Authorization: auth.authorizationToken,
-            'Content-Type': 'application/json',
+            Location: directUrl,
+            'Cache-Control': 'private, max-age=300',
           },
-          body: JSON.stringify({
-            bucketId: bucket.bucketId,
-            fileNamePrefix: file.fileName,
-            validDurationInSeconds: 3600,
-            b2ContentDisposition: contentDisposition,
-          }),
         });
-
-        if (authRes.ok) {
-          const authData = await authRes.json();
-          if (authData?.authorizationToken) {
-            const directUrl =
-              `${auth.downloadUrl}/file/${encodeURIComponent(bucket.bucketName)}/${encodeB2FileNameHeader(file.fileName)}` +
-              `?Authorization=${encodeURIComponent(authData.authorizationToken)}` +
-              `&b2ContentDisposition=${encodeURIComponent(contentDisposition)}`;
-
-            return new Response(null, {
-              status: 302,
-              headers: {
-                Location: directUrl,
-                'Cache-Control': 'private, max-age=300',
-              },
-            });
-          }
-        }
       }
     } catch (redirectErr) {
       console.warn('[DownloadFile] Direct B2 redirect failed, falling back to proxy:', redirectErr);
