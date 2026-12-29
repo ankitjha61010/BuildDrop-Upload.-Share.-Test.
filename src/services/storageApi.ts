@@ -150,19 +150,30 @@ export class StorageApiService {
 
   public async getVideoMetadata(fileId: string): Promise<VideoMetadata> {
     let file: any = null;
+    let lastServerError: string | null = null;
 
-    try {
-      const res = await fetch(`/api/get-metadata?id=${encodeURIComponent(fileId)}`);
-      if (res.ok) {
-        file = await res.json();
-      } else if (res.status === 404) {
-        throw new Error('This file has been removed or deleted from storage.');
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetch(`/api/get-metadata?id=${encodeURIComponent(fileId)}`);
+        if (res.ok) {
+          file = await res.json();
+          lastServerError = null;
+          break;
+        } else if (res.status === 404) {
+          throw new Error('This file has been removed or deleted from storage.');
+        } else {
+          lastServerError = `HTTP ${res.status}`;
+        }
+      } catch (err: any) {
+        if (err?.message?.includes('removed or deleted')) {
+          throw err;
+        }
+        lastServerError = err?.message || 'Network error';
+        console.warn('Server get-metadata endpoint fetch warning:', err);
       }
-    } catch (err: any) {
-      if (err?.message?.includes('removed or deleted')) {
-        throw err;
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 400));
       }
-      console.warn('Server get-metadata endpoint fetch warning:', err);
     }
 
     if (!file || !file.id) {
@@ -185,13 +196,11 @@ export class StorageApiService {
           },
         };
       } else {
-        file = {
-          id: fileId,
-          name: 'Shared File',
-          size: '0',
-          mimeType: 'application/octet-stream',
-          createdTime: new Date().toISOString(),
-        };
+        throw new Error(
+          lastServerError
+            ? `Unable to load file metadata (${lastServerError}). Please refresh and try again.`
+            : 'Unable to load file metadata. Please refresh and try again.'
+        );
       }
     }
 

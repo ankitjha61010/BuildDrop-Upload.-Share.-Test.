@@ -5,7 +5,7 @@ import { getOrCreateUserId } from '../utils/userId';
 
 export const MAX_FILE_SIZE_BYTES = 12 * 1024 * 1024 * 1024; // 12 GB exactly
 export const CHUNK_SIZE = 8 * 1024 * 1024; // 8 MB chunk size (>= 5 MB minimum for B2 large file parts)
-export const MAX_CONCURRENT_PARTS = 4; // Parallel B2 part upload streams
+export const MAX_CONCURRENT_PARTS = 6; // Parallel B2 part upload streams
 export const EXPIRATION_DURATION_MS = 30 * 24 * 60 * 60 * 1000; // 1 Month (30 days / 720 hours) in milliseconds
 const MAX_CLIENT_PARSE_BYTES = 250 * 1024 * 1024; // 250 MB
 
@@ -489,7 +489,7 @@ export class ResumableUploader {
     this.currentByte = this.file.size;
     this.notifyProgress('completed', 100, this.file.size, 0, 0, undefined, fileData.id);
 
-    const finalizeRes = await fetchJson<{ success: boolean; shortCode?: string }>(
+    let finalizeRes = await fetchJson<{ success: boolean; shortCode?: string }>(
       '/api/finalize-upload',
       {
         method: 'POST',
@@ -498,6 +498,22 @@ export class ResumableUploader {
       },
       'Making the upload shareable'
     );
+
+    if (!finalizeRes?.shortCode) {
+      try {
+        finalizeRes = await fetchJson<{ success: boolean; shortCode?: string }>(
+          '/api/finalize-upload',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ fileId: fileData.id }),
+          },
+          'Generating short link'
+        );
+      } catch {
+        // Keep fallback
+      }
+    }
 
     let extractedIconUrl: string | undefined = undefined;
     if (/\.(ipa|apk)$/i.test(this.file.name) && !this.fileInfo.builddrop_app_icon) {

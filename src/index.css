@@ -78,4 +78,28 @@
   box-shadow: 0 0 40px -10px rgba(56, 189, 248, 0.3);
 }
 
+/* Animated file-to-server packet transfer */
+@keyframes transferPacket {
+  0% {
+    transform: translateX(0) scale(0.8);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+    transform: translateX(20%) scale(1);
+  }
+  80% {
+    opacity: 1;
+    transform: translateX(80%) scale(1);
+  }
+  100% {
+    transform: translateX(100%) scale(0.8);
+    opacity: 0;
+  }
+}
+
+.animate-transfer-packet {
+  animation: transferPacket 1.6s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
 

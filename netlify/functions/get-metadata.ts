@@ -49,7 +49,7 @@ export default async (req: Request) => {
 
     const baseProps = decodeFileInfo(file.fileInfo);
     const buildPrefix = getBuildFolderPrefix(file.fileName);
-    const sidecar = await readSidecarMetadata(auth, bucket.bucketId, buildPrefix);
+    const sidecar = await readSidecarMetadata(auth, bucket.bucketId, buildPrefix).catch(() => null);
     const props = { ...baseProps, ...(sidecar || {}) };
     const baseName = file.fileName.split('/').pop() || 'Shared File';
 

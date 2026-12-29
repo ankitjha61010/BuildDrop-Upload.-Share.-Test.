@@ -2,7 +2,7 @@ import React from 'react';
 import { UploadProgressInfo } from '../../types';
 import { formatFileSize } from '../../utils/fileType';
 import { formatSpeed, formatEta } from '../../utils/transferSpeed';
-import { Pause, Play, X, Zap, Clock, HardDrive, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { Pause, Play, X, Zap, Clock, HardDrive, CheckCircle2, AlertTriangle, FileUp, Server, CloudUpload } from 'lucide-react';
 
 interface UploadProgressProps {
   progressInfo: UploadProgressInfo;
@@ -86,6 +86,98 @@ export const UploadProgress: React.FC<UploadProgressProps> = ({
               <X className="w-4 h-4" />
             </button>
           )}
+        </div>
+      </div>
+
+      {/* Animated File-to-Server Transfer Visual */}
+      <div className="mb-5 px-4 py-3.5 rounded-xl bg-slate-900/70 border border-slate-800/90 flex items-center justify-between gap-3 relative overflow-hidden">
+        {/* Source Device / File Node */}
+        <div className="flex flex-col items-center gap-1 shrink-0 z-10">
+          <div
+            className={`w-10 h-10 rounded-xl flex items-center justify-center border transition-all ${
+              status === 'failed'
+                ? 'bg-rose-500/10 border-rose-500/30 text-rose-400'
+                : status === 'completed'
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+                  : 'bg-indigo-500/15 border-indigo-500/30 text-indigo-300'
+            }`}
+          >
+            <FileUp className={`w-5 h-5 ${isUploading ? 'animate-bounce' : ''}`} />
+          </div>
+          <span className="text-[10px] font-medium text-slate-400">Your File</span>
+        </div>
+
+        {/* Animated Transfer Stream */}
+        <div className="flex-1 relative h-8 flex items-center">
+          {/* Track line */}
+          <div className="w-full h-0.5 bg-slate-800 rounded-full overflow-hidden relative">
+            <div
+              className={`h-full transition-all duration-300 ${
+                status === 'failed'
+                  ? 'bg-rose-500/60 w-full'
+                  : status === 'completed'
+                    ? 'bg-emerald-500/80 w-full'
+                    : isPaused
+                      ? 'bg-amber-500/50'
+                      : 'bg-gradient-to-r from-indigo-500/40 via-sky-400/70 to-indigo-500/40 w-full'
+              }`}
+            />
+          </div>
+
+          {/* Flying data packets while uploading */}
+          {isUploading && (
+            <div className="absolute inset-0 overflow-hidden pointer-events-none">
+              <div className="absolute top-1/2 -translate-y-1/2 w-full">
+                <div
+                  className="animate-transfer-packet flex items-center"
+                  style={{ animationDelay: '0s' }}
+                >
+                  <span className="w-2.5 h-2.5 rounded-full bg-sky-400 shadow-[0_0_10px_#38bdf8]" />
+                </div>
+              </div>
+              <div className="absolute top-1/2 -translate-y-1/2 w-full">
+                <div
+                  className="animate-transfer-packet flex items-center"
+                  style={{ animationDelay: '0.53s' }}
+                >
+                  <span className="w-2 h-2 rounded-full bg-indigo-400 shadow-[0_0_10px_#818cf8]" />
+                </div>
+              </div>
+              <div className="absolute top-1/2 -translate-y-1/2 w-full">
+                <div
+                  className="animate-transfer-packet flex items-center"
+                  style={{ animationDelay: '1.06s' }}
+                >
+                  <span className="w-2.5 h-2.5 rounded-full bg-cyan-300 shadow-[0_0_10px_#67e8f9]" />
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Destination Cloud Server Node */}
+        <div className="flex flex-col items-center gap-1 shrink-0 z-10">
+          <div
+            className={`w-10 h-10 rounded-xl flex items-center justify-center border relative transition-all ${
+              status === 'failed'
+                ? 'bg-rose-500/10 border-rose-500/30 text-rose-400'
+                : status === 'completed'
+                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400 shadow-[0_0_20px_-4px_rgba(16,185,129,0.5)]'
+                  : 'bg-sky-500/15 border-sky-500/30 text-sky-300'
+            }`}
+          >
+            {isUploading && (
+              <span className="absolute inset-0 rounded-xl border border-sky-400/50 animate-ping opacity-40" />
+            )}
+            {status === 'completed' ? (
+              <CheckCircle2 className="w-5 h-5" />
+            ) : isUploading ? (
+              <CloudUpload className="w-5 h-5" />
+            ) : (
+              <Server className="w-5 h-5" />
+            )}
+          </div>
+          <span className="text-[10px] font-medium text-slate-400">Cloud Server</span>
         </div>
       </div>
 
