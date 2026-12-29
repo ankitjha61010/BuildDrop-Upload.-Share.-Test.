@@ -6,7 +6,7 @@ export interface VideoMetadata {
   size: number;
   mimeType: string;
   createdAt: number; // timestamp in ms
-  expiresAt: number; // timestamp in ms (createdAt + 12 days)
+  expiresAt: number; // timestamp in ms (createdAt + 1 month)
   thumbnailLink?: string;
   webContentLink?: string;
   webViewLink?: string;

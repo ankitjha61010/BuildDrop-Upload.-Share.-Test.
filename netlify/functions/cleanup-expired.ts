@@ -1,5 +1,5 @@
 // Netlify Scheduled Function: runs automatically once a day (cron @daily) to delete
-// any uploaded files from Backblaze B2 whose expiration timestamp (12 days) has passed.
+// any uploaded files from Backblaze B2 whose expiration timestamp (1 month / 30 days) has passed.
 // IMPORTANT: Excludes PRIVATE builds (Private_BuildDrop_Uploads) - PRIVATE builds NEVER expire.
 import type { Config } from '@netlify/functions';
 import {

@@ -12,7 +12,7 @@ import {
 
 const MAX_FILE_SIZE_BYTES = 12 * 1024 * 1024 * 1024; // 12 GB
 const CHUNK_SIZE = 8 * 1024 * 1024; // 8 MB (must be >= 5 MB for B2 large file parts)
-const EXPIRATION_DURATION_MS = 12 * 24 * 60 * 60 * 1000; // 12 days
+const EXPIRATION_DURATION_MS = 30 * 24 * 60 * 60 * 1000; // 1 month (30 days)
 
 function getUploadsFolderName(requestedName?: string): string {
   if (requestedName === 'Private_BuildDrop_Uploads' || requestedName === 'BuildDrop_Uploads') {

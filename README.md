@@ -1,7 +1,7 @@
 # Build Drop Air — Upload. Share. Test.
 
 > **Frontend-first file drop & sharing app, backed by Backblaze B2**
-> Upload any file (IPA, APK, ZIP, video, docs, anything) up to 12 GB, get a short shareable link (`/<shortCode>`) and QR code, and let it auto-delete after a 12-day window. Deployed as a static site + Netlify Functions.
+> Upload any file (IPA, APK, ZIP, video, docs, anything) up to 12 GB, get a short shareable link (`/<shortCode>`) and QR code, and let it auto-delete after a 1-month window. Deployed as a static site + Netlify Functions.
 
 ---
 
@@ -16,8 +16,8 @@
    - Uploads and downloads are proxied through server-side Netlify Functions that hold the site owner's Backblaze B2 credentials.
    - Neither the uploader nor the recipient ever needs an account or sees any credentials.
 
-3. **12-Day Ephemeral Links**
-   - Every public upload gets a 12-day expiration window, and is automatically cleaned up from Backblaze B2 after expiration.
+3. **1-Month Ephemeral Links**
+   - Every public upload gets a 1-month expiration window, and is automatically cleaned up from Backblaze B2 after expiration.
    - Live countdown timer on the share page.
 
 4. **Instant Short Links & QR Code Sharing**

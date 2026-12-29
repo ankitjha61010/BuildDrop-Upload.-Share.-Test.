@@ -460,7 +460,7 @@ export const AdminListPage: React.FC = () => {
                         </h3>
 
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${isPrivate ? 'bg-purple-500/20 text-purple-300 border-purple-500/30' : 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30'}`}>
-                          {isPrivate ? 'PRIVATE (No Expiry)' : 'BuildDrop_Uploads (12 Days)'}
+                          {isPrivate ? 'PRIVATE (No Expiry)' : 'BuildDrop_Uploads (1 Month)'}
                         </span>
 
                         {!isPrivate && file.isExpired && (
@@ -680,7 +680,7 @@ export const AdminListPage: React.FC = () => {
                       : 'bg-[#090c13] text-slate-400 border-slate-800'
                       }`}
                   >
-                    NORMAL (12-Day Expiry)
+                    NORMAL (1-Month Expiry)
                   </button>
 
                   <button

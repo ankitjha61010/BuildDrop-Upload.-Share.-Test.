@@ -79,7 +79,7 @@ export default async (req: Request) => {
         10
       );
       const expiresAt = parseInt(
-        props.vidsetu_expires_at || String(createdAt + 12 * 24 * 60 * 60 * 1000),
+        props.vidsetu_expires_at || String(createdAt + 30 * 24 * 60 * 60 * 1000),
         10
       );
 

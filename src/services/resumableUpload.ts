@@ -5,7 +5,7 @@ import { getOrCreateUserId } from '../utils/userId';
 
 export const MAX_FILE_SIZE_BYTES = 12 * 1024 * 1024 * 1024; // 12 GB exactly
 export const CHUNK_SIZE = 8 * 1024 * 1024; // 8 MB chunk size (>= 5 MB minimum for B2 large file parts)
-export const EXPIRATION_DURATION_MS = 12 * 24 * 60 * 60 * 1000; // 12 Days (288 hours) in milliseconds
+export const EXPIRATION_DURATION_MS = 30 * 24 * 60 * 60 * 1000; // 1 Month (30 days / 720 hours) in milliseconds
 const MAX_CLIENT_PARSE_BYTES = 250 * 1024 * 1024; // 250 MB
 
 export interface ExtractedAppMeta {

@@ -491,8 +491,12 @@ export async function resolveShortCode(
   const normalized = shortCode.toLowerCase();
   const fileName = `${SHORTLINKS_PREFIX}${normalized}.json`;
 
+  const versions = await b2ListFileVersions(auth, bucket.bucketId, fileName, 5);
+  const latest = versions.find((v) => v.fileName === fileName);
+  if (!latest || latest.action !== 'upload') return null;
+
   const res = await fetch(
-    `${auth.downloadUrl}/file/${encodeURIComponent(bucket.bucketName)}/${encodeB2FileNameHeader(fileName)}`,
+    `${auth.downloadUrl}/b2api/v2/b2_download_file_by_id?fileId=${encodeURIComponent(latest.fileId)}`,
     {
       headers: { Authorization: auth.authorizationToken },
     }

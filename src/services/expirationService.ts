@@ -1,4 +1,4 @@
-export const EXPIRATION_HOURS = 288; // 12 Days (288 hours)
+export const EXPIRATION_HOURS = 720; // 1 Month (30 days / 720 hours)
 
 export interface ExpirationTimeRemaining {
   days: number;
@@ -12,7 +12,7 @@ export interface ExpirationTimeRemaining {
 
 export class ExpirationService {
   /**
-   * Calculate precise time remaining until 12-day expiration
+   * Calculate precise time remaining until 1-month expiration
    */
   public getTimeRemaining(expiresAt: number): ExpirationTimeRemaining {
     const now = Date.now();
