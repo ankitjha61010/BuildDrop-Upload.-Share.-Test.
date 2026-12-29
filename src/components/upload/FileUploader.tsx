@@ -797,7 +797,7 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ targetFolder, showTa
             Privacy & Automatic Auto-Deletion Architecture
           </p>
           <p className="text-slate-400 leading-relaxed">
-            BuildDrop transfers files directly with chunked upload acceleration without third-party servers. When the recipient downloads the file, it is automatically removed and the link expires.
+            Build Drop Air transfers files directly with chunked upload acceleration without third-party servers. When the recipient downloads the file, it is automatically removed and the link expires.
           </p>
         </div>
       </div>

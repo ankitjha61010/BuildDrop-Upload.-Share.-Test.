@@ -39,7 +39,7 @@ export const ExpiredFile: React.FC<ExpiredFileProps> = ({ fileTitle, expiredAt, 
             ) : (
               'This file transfer session has ended.'
             )}{' '}
-            Per BuildDrop's privacy policy, the file was deleted from cloud storage. Please generate a new link.
+            Per Build Drop Air's privacy policy, the file was deleted from cloud storage. Please generate a new link.
           </>
         )}
       </p>

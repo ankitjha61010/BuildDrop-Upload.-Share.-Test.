@@ -92,7 +92,7 @@ export default async (request: Request, context: Context) => {
     let title = 'Build Drop Air — Upload. Share. Test.';
     let description =
       'High-speed file uploading and sharing platform backed by Backblaze B2 and Netlify.';
-    const image = `${url.origin}/og-image.png?v=2`;
+    const image = `${url.origin}/og-image.png?v=3`;
 
     const auth = await getB2Auth();
     const bucket = await resolveB2Bucket(auth);
