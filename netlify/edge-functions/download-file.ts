@@ -1,9 +1,9 @@
 // Streams a Backblaze B2 file's bytes through our own domain with full Range support
 // for iOS OTA installs (.ipa), video streaming, and mobile downloads.
-import type { Config, Context } from '@netlify/edge-functions';
+import type { Config } from '@netlify/edge-functions';
 import { getB2Auth } from '../lib/b2Auth.ts';
 
-export default async (request: Request, context: Context) => {
+export default async (request: Request) => {
   try {
     const url = new URL(request.url);
     const fileId = url.searchParams.get('id');
@@ -45,31 +45,7 @@ export default async (request: Request, context: Context) => {
     }
 
     const length = b2Res.headers.get('Content-Length');
-    const shouldConsumeOnComplete = url.searchParams.get('consume') === '1';
-    let responseBody: ReadableStream = b2Res.body;
-
-    if (shouldConsumeOnComplete) {
-      let transferredBytes = 0;
-      const expectedLength = parseInt(length || '0', 10);
-      const transformStream = new TransformStream({
-        transform(chunk, controller) {
-          transferredBytes += chunk.byteLength || chunk.length || 0;
-          controller.enqueue(chunk);
-        },
-        flush() {
-          if (!expectedLength || transferredBytes >= expectedLength) {
-            context.waitUntil(
-              fetch(new URL('/api/consume-download', request.url), {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ fileId }),
-              }).catch(() => {})
-            );
-          }
-        },
-      });
-      responseBody = b2Res.body.pipeThrough(transformStream);
-    }
+    const responseBody: ReadableStream = b2Res.body;
 
     const isInline = url.searchParams.get('inline') === '1';
     const asciiName = requestedName.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, "'");

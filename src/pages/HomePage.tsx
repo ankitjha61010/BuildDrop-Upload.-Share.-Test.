@@ -69,7 +69,7 @@ export const HomePage: React.FC = () => {
         </h1>
 
         <p className="mt-3 text-sm sm:text-base text-slate-300 max-w-2xl mx-auto leading-relaxed">
-          Upload up to 12 GB of any file (APK, ZIP, video, docs, anything) with resumable chunking, generate a shareable QR link, and let it auto-delete after a 1-month window or first download.
+          Upload up to 12 GB of any file (APK, ZIP, video, docs, anything) with resumable chunking, generate a shareable QR link, and let it auto-delete after a 1-month window.
         </p>
       </section>
 
