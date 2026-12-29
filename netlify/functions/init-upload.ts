@@ -120,7 +120,7 @@ export default async (req: Request) => {
   // Upload base64 app icon into the same build folder in B2
   if (typeof appIcon === 'string' && appIcon) {
     if (appIcon.startsWith('data:image/')) {
-      const match = appIcon.match(/^data:(image\/\w+);base64,(.+)$/);
+      const match = appIcon.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
       if (match) {
         try {
           const iconBytes = new Uint8Array(Buffer.from(match[2], 'base64'));

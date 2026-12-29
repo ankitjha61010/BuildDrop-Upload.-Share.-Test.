@@ -2,7 +2,7 @@ import React from 'react';
 import { UploadProgressInfo } from '../../types';
 import { formatFileSize } from '../../utils/fileType';
 import { formatSpeed, formatEta } from '../../utils/transferSpeed';
-import { Pause, Play, X, Zap, Clock, HardDrive, CheckCircle2, AlertTriangle, FileUp, Server, CloudUpload } from 'lucide-react';
+import { Pause, Play, X, Zap, Clock, HardDrive, CheckCircle2, AlertTriangle, CloudUpload } from 'lucide-react';
 
 interface UploadProgressProps {
   progressInfo: UploadProgressInfo;
@@ -35,24 +35,36 @@ export const UploadProgress: React.FC<UploadProgressProps> = ({
   const isUploading = status === 'uploading' || status === 'preparing';
 
   return (
-    <div className="glass-card p-6 rounded-2xl border border-indigo-500/20 shadow-2xl relative overflow-hidden">
-      {/* Background subtle glow */}
-      <div className="absolute top-0 right-0 -mt-8 -mr-8 w-40 h-40 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none"></div>
+    <div className="h-full flex flex-col justify-between p-5 sm:p-6 rounded-2xl bg-slate-900/75 border border-indigo-500/20 shadow-2xl relative overflow-hidden">
+      {/* Background subtle ambient glows */}
+      <div className="absolute -top-10 -right-10 w-44 h-44 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute -bottom-10 -left-10 w-40 h-40 bg-sky-500/10 rounded-full blur-3xl pointer-events-none" />
 
       {/* Top Header */}
-      <div className="flex items-start justify-between gap-4 mb-4">
+      <div className="flex items-start justify-between gap-3 mb-4 relative z-10">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-indigo-400">
+            <span
+              className={`w-2 h-2 rounded-full ${
+                status === 'failed'
+                  ? 'bg-rose-400'
+                  : status === 'completed'
+                    ? 'bg-emerald-400'
+                    : isPaused
+                      ? 'bg-amber-400'
+                      : 'bg-sky-400 animate-pulse'
+              }`}
+            />
+            <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-300">
               {status === 'preparing' && 'Preparing Upload...'}
-              {status === 'uploading' && 'Uploading file to server...'}
+              {status === 'uploading' && 'Uploading to Cloud...'}
               {status === 'paused' && 'Upload Paused'}
-              {status === 'completed' && 'Upload Successful'}
+              {status === 'completed' && 'Upload Complete'}
               {status === 'failed' && 'Upload Failed'}
               {status === 'cancelled' && 'Upload Cancelled'}
             </span>
           </div>
-          <h4 className="text-base font-bold text-white truncate mt-0.5">{fileName}</h4>
+          <h4 className="text-sm sm:text-base font-bold text-white truncate mt-0.5">{fileName}</h4>
         </div>
 
         {/* Action Controls */}
@@ -89,115 +101,115 @@ export const UploadProgress: React.FC<UploadProgressProps> = ({
         </div>
       </div>
 
-      {/* Animated File-to-Server Transfer Visual */}
-      <div className="mb-5 px-4 py-3.5 rounded-xl bg-slate-900/70 border border-slate-800/90 flex items-center justify-between gap-3 relative overflow-hidden">
-        {/* Source Device / File Node */}
-        <div className="flex flex-col items-center gap-1 shrink-0 z-10">
-          <div
-            className={`w-10 h-10 rounded-xl flex items-center justify-center border transition-all ${
-              status === 'failed'
-                ? 'bg-rose-500/10 border-rose-500/30 text-rose-400'
-                : status === 'completed'
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-                  : 'bg-indigo-500/15 border-indigo-500/30 text-indigo-300'
-            }`}
-          >
-            <FileUp className={`w-5 h-5 ${isUploading ? 'animate-bounce' : ''}`} />
-          </div>
-          <span className="text-[10px] font-medium text-slate-400">Your File</span>
-        </div>
-
-        {/* Animated Transfer Stream */}
-        <div className="flex-1 relative h-14 flex items-center">
-          {/* Flying file along curved projectile trajectory */}
-          <svg
-            viewBox="0 0 260 64"
-            className="w-full h-14 overflow-visible"
-            preserveAspectRatio="none"
-          >
-            <defs>
-              <linearGradient id="projGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor="#6366f1" stopOpacity="0.35" />
-                <stop offset="50%" stopColor="#38bdf8" stopOpacity="0.9" />
-                <stop offset="100%" stopColor="#10b981" stopOpacity="0.5" />
-              </linearGradient>
-              <filter id="fileGlow" x="-40%" y="-40%" width="180%" height="180%">
-                <feGaussianBlur stdDeviation="2.5" result="blur" />
-                <feMerge>
-                  <feMergeNode in="blur" />
-                  <feMergeNode in="SourceGraphic" />
-                </feMerge>
-              </filter>
-            </defs>
-
-            {/* Curved projectile trajectory arc */}
-            <path
-              d="M 10 50 Q 130 4 250 50"
+      {/* Production-Grade Cloud Transfer Status Visual */}
+      <div className="mb-5 px-4 py-4 rounded-2xl bg-gradient-to-br from-[#0b1120] via-[#0d1428] to-[#080c17] border border-slate-800/90 flex items-center gap-4 relative overflow-hidden shadow-inner">
+        {/* Radial Progress Ring + Cloud Icon */}
+        <div className="relative w-16 h-16 shrink-0 flex items-center justify-center">
+          <svg className="w-16 h-16 -rotate-90" viewBox="0 0 64 64">
+            <circle
+              cx="32"
+              cy="32"
+              r="26"
+              fill="none"
+              stroke="rgba(51, 65, 85, 0.5)"
+              strokeWidth="4.5"
+            />
+            <circle
+              cx="32"
+              cy="32"
+              r="26"
               fill="none"
               stroke={
                 status === 'failed'
-                  ? 'rgba(244,63,94,0.45)'
+                  ? '#f43f5e'
                   : status === 'completed'
-                    ? 'rgba(16,185,129,0.7)'
-                    : 'url(#projGrad)'
+                    ? '#10b981'
+                    : isPaused
+                      ? '#f59e0b'
+                      : 'url(#ringGrad)'
               }
-              strokeWidth="2"
-              strokeDasharray={isUploading ? '5 5' : 'none'}
+              strokeWidth="4.5"
               strokeLinecap="round"
+              strokeDasharray={2 * Math.PI * 26}
+              strokeDashoffset={2 * Math.PI * 26 * (1 - Math.max(progress, isUploading ? 4 : 0) / 100)}
+              className="transition-all duration-300"
             />
-
-            {/* Animated file icon flying through the air on the projectile arc */}
-            {isUploading && (
-              <g filter="url(#fileGlow)">
-                <g transform="translate(-10, -12)">
-                  <rect
-                    x="0"
-                    y="0"
-                    width="20"
-                    height="24"
-                    rx="4"
-                    fill="#1e1b4b"
-                    stroke="#38bdf8"
-                    strokeWidth="1.5"
-                  />
-                  <path d="M12 0 L20 8 L12 8 Z" fill="#38bdf8" opacity="0.7" />
-                  <line x1="4" y1="12" x2="15" y2="12" stroke="#a5b4fc" strokeWidth="1.5" strokeLinecap="round" />
-                  <line x1="4" y1="16" x2="12" y2="16" stroke="#818cf8" strokeWidth="1.5" strokeLinecap="round" />
-                </g>
-                <animateMotion
-                  dur="1.7s"
-                  repeatCount="indefinite"
-                  path="M 10 50 Q 130 4 250 50"
-                  rotate="auto"
-                />
-              </g>
-            )}
+            <defs>
+              <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#818cf8" />
+                <stop offset="100%" stopColor="#38bdf8" />
+              </linearGradient>
+            </defs>
           </svg>
-        </div>
 
-        {/* Destination Cloud Server Node */}
-        <div className="flex flex-col items-center gap-1 shrink-0 z-10">
           <div
-            className={`w-10 h-10 rounded-xl flex items-center justify-center border relative transition-all ${
+            className={`absolute inset-2 rounded-full flex items-center justify-center ${
               status === 'failed'
-                ? 'bg-rose-500/10 border-rose-500/30 text-rose-400'
+                ? 'bg-rose-500/10 text-rose-400'
                 : status === 'completed'
-                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400 shadow-[0_0_20px_-4px_rgba(16,185,129,0.5)]'
-                  : 'bg-sky-500/15 border-sky-500/30 text-sky-300'
+                  ? 'bg-emerald-500/15 text-emerald-400'
+                  : isPaused
+                    ? 'bg-amber-500/10 text-amber-400'
+                    : 'bg-indigo-500/10 text-sky-300'
             }`}
           >
-            {isUploading && (
-              <span className="absolute inset-0 rounded-xl border border-sky-400/50 animate-ping opacity-40" />
-            )}
             {status === 'completed' ? (
-              <CheckCircle2 className="w-5 h-5" />
-            ) : isUploading ? (
-              <CloudUpload className="w-5 h-5" />
+              <CheckCircle2 className="w-6 h-6" />
+            ) : status === 'failed' ? (
+              <AlertTriangle className="w-6 h-6" />
             ) : (
-              <Server className="w-5 h-5" />
+              <CloudUpload className={`w-6 h-6 ${isUploading ? 'animate-bounce' : ''}`} />
             )}
           </div>
-          <span className="text-[10px] font-medium text-slate-400">Cloud Server</span>
+        </div>
+
+        {/* Live Stream Activity Bars & Status */}
+        <div className="flex-1 min-w-0 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-200 truncate">
+              {status === 'completed'
+                ? 'Synced to Cloud Storage'
+                : status === 'failed'
+                  ? 'Transfer Interrupted'
+                  : isPaused
+                    ? 'Transfer Paused'
+                    : 'Parallel Cloud Sync Active'}
+            </span>
+            <span className="text-[11px] font-mono font-bold text-sky-300 shrink-0">
+              {progress}%
+            </span>
+          </div>
+
+          {/* Animated Equalizer / Stream Activity Bars */}
+          <div className="flex items-end gap-1 h-5">
+            {[0.4, 0.75, 0.55, 0.95, 0.65, 0.85, 0.5, 0.9, 0.6, 0.8, 0.45, 0.7].map((heightRatio, idx) => (
+              <span
+                key={idx}
+                className={`flex-1 rounded-full transition-all duration-300 ${
+                  status === 'failed'
+                    ? 'bg-rose-500/40'
+                    : status === 'completed'
+                      ? 'bg-emerald-400/70'
+                      : isPaused
+                        ? 'bg-amber-400/40'
+                        : 'bg-gradient-to-t from-indigo-500/60 to-sky-400/90 animate-pulse'
+                }`}
+                style={{
+                  height: isUploading ? `${Math.round(heightRatio * 100)}%` : status === 'completed' ? '100%' : '30%',
+                  animationDelay: `${idx * 90}ms`,
+                  animationDuration: '900ms',
+                }}
+              />
+            ))}
+          </div>
+
+          <p className="text-[10px] text-slate-400 truncate">
+            {isUploading
+              ? 'Direct TLS stream • 6 parallel chunks to Backblaze B2'
+              : status === 'completed'
+                ? 'All chunks verified with SHA-1 checksums'
+                : 'Ready to resume'}
+          </p>
         </div>
       </div>
 
@@ -226,28 +238,28 @@ export const UploadProgress: React.FC<UploadProgressProps> = ({
       </div>
 
       {/* Live Metrics Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-800 text-xs">
-        <div className="flex items-center gap-2 p-2 rounded-lg bg-slate-900/60 border border-slate-800">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-800 text-xs">
+        <div className="flex items-center gap-2 p-2 rounded-lg bg-slate-900/60 border border-slate-800 min-w-0 overflow-hidden">
           <Zap className="w-4 h-4 text-indigo-400 shrink-0" />
           <div className="min-w-0">
             <span className="text-slate-400 text-[10px] block">Speed</span>
-            <span className="font-semibold text-slate-200 truncate">{formatSpeed(speed)}</span>
+            <span className="font-semibold text-slate-200 truncate block">{formatSpeed(speed)}</span>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 p-2 rounded-lg bg-slate-900/60 border border-slate-800">
+        <div className="flex items-center gap-2 p-2 rounded-lg bg-slate-900/60 border border-slate-800 min-w-0 overflow-hidden">
           <Clock className="w-4 h-4 text-sky-400 shrink-0" />
           <div className="min-w-0">
             <span className="text-slate-400 text-[10px] block">Remaining</span>
-            <span className="font-semibold text-slate-200 truncate">{formatEta(estimatedSecondsLeft)}</span>
+            <span className="font-semibold text-slate-200 truncate block">{formatEta(estimatedSecondsLeft)}</span>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 p-2 rounded-lg bg-slate-900/60 border border-slate-800 col-span-2 sm:col-span-1">
+        <div className="flex items-center gap-2 p-2 rounded-lg bg-slate-900/60 border border-slate-800 col-span-2 sm:col-span-1 min-w-0 overflow-hidden">
           <HardDrive className="w-4 h-4 text-emerald-400 shrink-0" />
           <div className="min-w-0">
             <span className="text-slate-400 text-[10px] block">Mode</span>
-            <span className="font-semibold text-slate-200 truncate">Resumable Chunk</span>
+            <span className="font-semibold text-slate-200 truncate block">Chunked (6x)</span>
           </div>
         </div>
       </div>

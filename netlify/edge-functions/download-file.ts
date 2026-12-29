@@ -69,10 +69,19 @@ export default async (request: Request) => {
       b2Headers['Range'] = clientRange;
     }
 
-    const b2Res = await fetch(
+    let b2Res = await fetch(
       `${auth.downloadUrl}/b2api/v2/b2_download_file_by_id?fileId=${encodeURIComponent(fileId)}`,
       { headers: b2Headers }
     );
+
+    if (b2Res.status === 401) {
+      auth = await getB2Auth(true);
+      b2Headers.Authorization = auth.authorizationToken;
+      b2Res = await fetch(
+        `${auth.downloadUrl}/b2api/v2/b2_download_file_by_id?fileId=${encodeURIComponent(fileId)}`,
+        { headers: b2Headers }
+      );
+    }
 
     if (!b2Res.ok || !b2Res.body) {
       const detail = await b2Res.text().catch(() => '');

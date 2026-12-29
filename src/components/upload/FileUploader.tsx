@@ -354,7 +354,7 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ targetFolder, showTa
   const shareUrl = uploadedVideo ? qrService.getFileUrl(uploadedVideo.id, uploadedVideo.shortCode) : '';
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
+    <div className={`${selectedFile && !uploadedVideo ? 'max-w-5xl' : 'max-w-3xl'} mx-auto space-y-6 transition-all duration-300`}>
       {/* Target Folder Selector Dropdown (Admin Only when requested) */}
       {Boolean(showTargetFolderDropdown) && (
         <div className="glass-panel p-3 px-4 rounded-2xl border border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-900/60">
@@ -490,12 +490,12 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ targetFolder, showTa
               </div>
             </div>
           ) : (
-            /* Selected File Details & Preview - Left/Right Split Layout */
-            <div className="glass-card p-4 sm:p-6 rounded-3xl border border-slate-800">
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            /* Selected File Details & Preview - Balanced Left/Right Split Layout */
+            <div className="glass-card p-4 sm:p-6 rounded-3xl border border-slate-800 shadow-2xl">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
                 {/* Left Column: File Preview, Info & Description */}
-                <div className="lg:col-span-6 space-y-4">
-                  <div className="flex flex-row gap-4 items-start">
+                <div className="lg:col-span-6 p-4 sm:p-5 rounded-2xl bg-slate-900/55 border border-slate-800/80 flex flex-col justify-between gap-4">
+                  <div className="space-y-4">
                 {/* Real Preview (video/image), App Icon, or File-Type Icon */}
                 {(() => {
                   const isIpa = isIpaFile(selectedFile.name);
@@ -513,7 +513,8 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ targetFolder, showTa
 
                   return (
                     <>
-                      <div className="w-20 h-20 sm:w-28 sm:h-28 bg-[#0a0e17] rounded-2xl overflow-hidden border border-slate-800 relative flex items-center justify-center shrink-0">
+                      <div className="flex flex-row gap-3.5 items-center">
+                        <div className="w-20 h-20 sm:w-24 sm:h-24 bg-[#0a0e17] rounded-2xl overflow-hidden border border-slate-800 relative flex items-center justify-center shrink-0">
                         {videoPreviewUrl && fileCategory === 'video' ? (
                           <video
                             src={videoPreviewUrl}
@@ -529,13 +530,13 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ targetFolder, showTa
                             className="w-full h-full object-contain"
                           />
                         ) : parsedFileMeta?.appIcon ? (
-                          <div className="w-full h-full bg-gradient-to-br from-slate-900 via-indigo-950/40 to-slate-950 p-4 flex flex-col items-center justify-center text-center">
+                          <div className="w-full h-full bg-gradient-to-br from-slate-900 via-indigo-950/40 to-slate-950 p-2 sm:p-3 flex flex-col items-center justify-center text-center">
                             <img
                               src={parsedFileMeta.appIcon}
                               alt={displayName}
-                              className="w-16 h-16 object-contain rounded-2xl border border-white/10 shadow-xl mb-1.5 bg-black/40 p-1"
+                              className="w-14 h-14 object-contain rounded-xl border border-white/10 shadow-xl bg-black/40 p-0.5"
                             />
-                            <span className="text-[10px] font-medium text-indigo-300">
+                            <span className="hidden sm:block text-[9px] font-medium text-indigo-300 mt-1 leading-tight truncate max-w-full">
                               {platformLabel}
                             </span>
                           </div>
@@ -568,88 +569,89 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ targetFolder, showTa
                         )}
                       </div>
 
-                      {/* File Information */}
-                      <div className="flex-1 min-w-0 space-y-3">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                            Ready to Upload (Max 12 GB)
-                          </span>
-                          {isAppPkg && (
-                            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                              {platformLabel}
+                        <div className="flex-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                              Ready (Max 12 GB)
                             </span>
-                          )}
-                        </div>
-
-                        <div>
-                          <h3 className="text-xl font-bold text-white truncate" title={displayName}>
+                            {isAppPkg && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                                {platformLabel}
+                              </span>
+                            )}
+                          </div>
+                          <h3 className="text-lg sm:text-xl font-bold text-white truncate" title={displayName}>
                             {displayName}
                           </h3>
-                          <p className="font-mono text-xs text-slate-400 truncate mt-0.5" title={selectedFile.name}>
-                            File: {selectedFile.name}
+                          <p className="font-mono text-[11px] text-slate-400 truncate mt-0.5" title={selectedFile.name}>
+                            {selectedFile.name}
                           </p>
                         </div>
+                      </div>
 
-                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs pt-2 border-t border-slate-800/80">
-                          <div className="min-w-0">
-                            <span className="text-slate-400 block text-[11px]">File Size:</span>
-                            <span className="font-semibold text-slate-200">{formatFileSize(selectedFile.size)}</span>
+                      {/* Spec Pill Grid */}
+                      <div className="grid grid-cols-2 gap-2.5 text-xs">
+                        <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/80 min-w-0">
+                          <span className="text-slate-400 block text-[10px] uppercase tracking-wider">File Size</span>
+                          <span className="font-bold text-slate-100 mt-0.5 block">{formatFileSize(selectedFile.size)}</span>
+                        </div>
+
+                        {isAppPkg ? (
+                          <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/80 min-w-0">
+                            <span className="text-slate-400 block text-[10px] uppercase tracking-wider">Version & Build</span>
+                            <span className="font-bold text-indigo-300 mt-0.5 block">v{displayVersion} (#{displayBuild})</span>
                           </div>
-
-                          {isAppPkg ? (
-                            <>
-                              <div className="min-w-0">
-                                <span className="text-slate-400 block text-[11px]">Version & Build:</span>
-                                <span className="font-semibold text-indigo-300">v{displayVersion} (#{displayBuild})</span>
-                              </div>
-                              <div className="min-w-0 col-span-2 sm:col-span-1">
-                                <span className="text-slate-400 block text-[11px]">
-                                  {parsedFileMeta?.bundleId ? 'Bundle ID:' : 'Estimated Bundle ID:'}
-                                </span>
-                                <span className="font-mono font-semibold text-slate-300 truncate block text-[11px]" title={displayBundleId}>{displayBundleId}</span>
-                              </div>
-                            </>
-                          ) : (
-                            <div className="min-w-0">
-                              <span className="text-slate-400 block text-[11px]">Category:</span>
-                              <span className="font-semibold text-slate-200 truncate block">
-                                {getFileTypeMeta(selectedFile.name, selectedFile.type).label}
-                              </span>
-                            </div>
-                          )}
-
-                          <div className="min-w-0">
-                            <span className="text-slate-400 block text-[11px]">Target Folder:</span>
-                            <span className="font-semibold text-indigo-300 truncate block">{activeTargetFolder}</span>
+                        ) : (
+                          <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/80 min-w-0">
+                            <span className="text-slate-400 block text-[10px] uppercase tracking-wider">Category</span>
+                            <span className="font-bold text-slate-100 truncate block mt-0.5">
+                              {getFileTypeMeta(selectedFile.name, selectedFile.type).label}
+                            </span>
                           </div>
+                        )}
+
+                        {isAppPkg && (
+                          <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/80 min-w-0 col-span-2 sm:col-span-1">
+                            <span className="text-slate-400 block text-[10px] uppercase tracking-wider">
+                              {parsedFileMeta?.bundleId ? 'Bundle ID' : 'Est. Bundle ID'}
+                            </span>
+                            <span className="font-mono font-semibold text-slate-200 break-all block text-[11px] mt-0.5" title={displayBundleId}>
+                              {displayBundleId}
+                            </span>
+                          </div>
+                        )}
+
+                        <div className={`p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/80 min-w-0 ${isAppPkg ? 'col-span-2 sm:col-span-1' : 'col-span-2 sm:col-span-1'}`}>
+                          <span className="text-slate-400 block text-[10px] uppercase tracking-wider">Storage</span>
+                          <span className="font-semibold text-indigo-300 break-all block text-[11px] mt-0.5">{activeTargetFolder}</span>
                         </div>
                       </div>
                     </>
                   );
                 })()}
-              </div>
+                  </div>
 
-              {/* Build Description Input */}
-              <div>
-                <label htmlFor="build-description" className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Description <span className="text-slate-500 font-normal">(optional, up to 30000 characters)</span>
-                </label>
-                <textarea
-                  id="build-description"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value.slice(0, 30000))}
-                  disabled={Boolean(progressInfo && progressInfo.status !== 'failed' && progressInfo.status !== 'cancelled')}
-                  placeholder="Add a note about this file - what it is, what changed, or anything the recipient should know"
-                  rows={2}
-                  maxLength={30000}
-                  className="w-full px-3.5 py-2 bg-[#090c13] border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition-all resize-y break-words [overflow-wrap:anywhere] disabled:opacity-50"
-                />
-                <p className="text-right text-[10px] text-slate-500 mt-1">{description.length}/30000</p>
-              </div>
+                  {/* Build Description Input */}
+                  <div>
+                    <label htmlFor="build-description" className="block text-xs font-semibold text-slate-300 mb-1.5">
+                      Description <span className="text-slate-500 font-normal">(optional, up to 30000 chars)</span>
+                    </label>
+                    <textarea
+                      id="build-description"
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value.slice(0, 30000))}
+                      disabled={Boolean(progressInfo && progressInfo.status !== 'failed' && progressInfo.status !== 'cancelled')}
+                      placeholder="Add release notes, build changes, or testing instructions..."
+                      rows={3}
+                      maxLength={30000}
+                      className="w-full px-3.5 py-2 bg-[#090c13] border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition-all resize-y break-words [overflow-wrap:anywhere] disabled:opacity-50"
+                    />
+                    <p className="text-right text-[10px] text-slate-500 mt-1">{description.length}/30000</p>
+                  </div>
                 </div>
 
-                {/* Right Column: Upload Progress & Controls */}
-                <div className="lg:col-span-6 space-y-4">
+                {/* Right Column: Upload Progress & Controls (Full Height Balanced) */}
+                <div className="lg:col-span-6 flex flex-col justify-between gap-4">
                   {progressInfo ? (
                     <UploadProgress
                       progressInfo={progressInfo}
@@ -659,26 +661,73 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ targetFolder, showTa
                       onCancel={handleCancelSelection}
                     />
                   ) : (
-                    <div className="p-5 rounded-2xl bg-slate-900/60 border border-slate-800/90 flex flex-col justify-between gap-4">
-                      <div>
-                        <h4 className="text-sm font-bold text-white">Ready to Upload</h4>
-                        <p className="text-xs text-slate-400 mt-1">
-                          Uploads directly to cloud storage with parallel chunk acceleration and 1-month auto-expiration.
-                        </p>
+                    <div className="h-full p-5 sm:p-6 rounded-2xl bg-slate-900/75 border border-indigo-500/20 flex flex-col justify-between gap-5 relative overflow-hidden">
+                      <div className="absolute -top-10 -right-10 w-40 h-40 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
+
+                      <div className="space-y-4 relative z-10">
+                        <div className="flex items-center justify-between">
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-indigo-300">
+                            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                            Ready to Transfer
+                          </span>
+                          <span className="text-[11px] font-mono text-slate-400">6x Parallel</span>
+                        </div>
+
+                        {/* Idle Projectile Preview */}
+                        <div className="px-4 py-4 rounded-2xl bg-[#090d1a] border border-slate-800/90 flex items-center justify-between gap-3">
+                          <div className="flex flex-col items-center gap-1 shrink-0">
+                            <div className="w-10 h-10 rounded-xl bg-indigo-500/15 border border-indigo-400/30 flex items-center justify-center text-indigo-300">
+                              <UploadCloud className="w-5 h-5" />
+                            </div>
+                            <span className="text-[10px] text-slate-400">Device</span>
+                          </div>
+                          <svg viewBox="0 0 220 48" className="flex-1 h-12 overflow-visible" preserveAspectRatio="none">
+                            <path
+                              d="M 6 38 Q 110 4 214 38"
+                              fill="none"
+                              stroke="rgba(99,102,241,0.4)"
+                              strokeWidth="2"
+                              strokeDasharray="5 5"
+                              strokeLinecap="round"
+                            />
+                          </svg>
+                          <div className="flex flex-col items-center gap-1 shrink-0">
+                            <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-300">
+                              <CheckCircle2 className="w-5 h-5" />
+                            </div>
+                            <span className="text-[10px] text-slate-400">Cloud</span>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2 text-center text-[11px]">
+                          <div className="p-2 rounded-xl bg-slate-950/60 border border-slate-800/80">
+                            <span className="block font-bold text-slate-200">6x</span>
+                            <span className="text-[10px] text-slate-400">Streams</span>
+                          </div>
+                          <div className="p-2 rounded-xl bg-slate-950/60 border border-slate-800/80">
+                            <span className="block font-bold text-slate-200">Direct</span>
+                            <span className="text-[10px] text-slate-400">B2 Cloud</span>
+                          </div>
+                          <div className="p-2 rounded-xl bg-slate-950/60 border border-slate-800/80">
+                            <span className="block font-bold text-slate-200">1 Month</span>
+                            <span className="text-[10px] text-slate-400">Auto Expiry</span>
+                          </div>
+                        </div>
                       </div>
-                      <div className="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-slate-800">
+
+                      <div className="flex items-center gap-3 pt-3 border-t border-slate-800 relative z-10">
                         <button
                           onClick={handleCancelSelection}
-                          className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium text-xs sm:text-sm transition-colors"
+                          className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium text-xs sm:text-sm transition-colors"
                         >
                           Cancel
                         </button>
                         <button
                           onClick={startUpload}
-                          className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold shadow-lg shadow-indigo-600/30 hover:shadow-indigo-500/50 transition-all text-xs sm:text-sm"
+                          className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-sky-600 hover:from-indigo-500 hover:to-sky-500 text-white font-semibold shadow-lg shadow-indigo-600/30 transition-all text-xs sm:text-sm"
                         >
                           <UploadCloud className="w-4 h-4" />
-                          <span>Start Chunked Upload</span>
+                          <span>Start Upload</span>
                         </button>
                       </div>
                     </div>
@@ -739,11 +788,17 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ targetFolder, showTa
                   className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 hover:border-slate-700 transition-all flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="w-12 h-12 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-center shrink-0 overflow-hidden p-1">
-                      {item.appIcon ? (
-                        <img src={item.appIcon} alt={displayTitle} className="w-full h-full object-contain rounded-xl" />
-                      ) : (
-                        <Smartphone className="w-6 h-6 text-indigo-400" />
+                    <div className="w-12 h-12 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-center shrink-0 overflow-hidden p-1 relative">
+                      <Smartphone className="w-6 h-6 text-indigo-400" />
+                      {item.appIcon && (
+                        <img
+                          src={item.appIcon}
+                          alt={displayTitle}
+                          className="w-full h-full object-contain rounded-xl absolute inset-0 p-1 bg-slate-950"
+                          onError={(e) => {
+                            e.currentTarget.style.display = 'none';
+                          }}
+                        />
                       )}
                     </div>
 

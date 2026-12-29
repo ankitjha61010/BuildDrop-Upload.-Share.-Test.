@@ -304,6 +304,7 @@ export async function b2ListFileVersions(
   const allFiles: B2FileVersion[] = [];
   let startFileName: string | undefined;
   let startFileId: string | undefined;
+  let activeAuth = auth;
 
   do {
     const body: Record<string, any> = {
@@ -314,14 +315,26 @@ export async function b2ListFileVersions(
     if (startFileName) body.startFileName = startFileName;
     if (startFileId) body.startFileId = startFileId;
 
-    const res = await fetch(`${auth.apiUrl}/b2api/v2/b2_list_file_versions`, {
+    let res = await fetch(`${activeAuth.apiUrl}/b2api/v2/b2_list_file_versions`, {
       method: 'POST',
       headers: {
-        Authorization: auth.authorizationToken,
+        Authorization: activeAuth.authorizationToken,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(body),
     });
+
+    if (res.status === 401) {
+      activeAuth = await getB2Auth(true);
+      res = await fetch(`${activeAuth.apiUrl}/b2api/v2/b2_list_file_versions`, {
+        method: 'POST',
+        headers: {
+          Authorization: activeAuth.authorizationToken,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+    }
 
     if (!res.ok) {
       const detail = await res.text().catch(() => '');
@@ -533,14 +546,34 @@ export async function resolveShortCode(
   const latest = versions.find((v) => v.fileName === fileName);
   if (!latest || latest.action !== 'upload') return null;
 
-  const res = await fetch(
-    `${auth.downloadUrl}/b2api/v2/b2_download_file_by_id?fileId=${encodeURIComponent(latest.fileId)}`,
+  const infoProps = decodeFileInfo(latest.fileInfo);
+  if (infoProps.file_id) {
+    return { fileId: infoProps.file_id, createdAt: latest.uploadTimestamp };
+  }
+
+  let activeAuth = auth;
+  let res = await fetch(
+    `${activeAuth.apiUrl ? activeAuth.downloadUrl : auth.downloadUrl}/b2api/v2/b2_download_file_by_id?fileId=${encodeURIComponent(latest.fileId)}`,
     {
-      headers: { Authorization: auth.authorizationToken },
+      headers: { Authorization: activeAuth.authorizationToken },
     }
   );
 
-  if (!res.ok) return null;
+  if (res.status === 401) {
+    activeAuth = await getB2Auth(true);
+    res = await fetch(
+      `${activeAuth.downloadUrl}/b2api/v2/b2_download_file_by_id?fileId=${encodeURIComponent(latest.fileId)}`,
+      {
+        headers: { Authorization: activeAuth.authorizationToken },
+      }
+    );
+  }
+
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    throw new Error(`B2 download shortlink failed (${res.status}): ${detail}`);
+  }
   try {
     const data = await res.json();
     if (data && typeof data.fileId === 'string' && data.fileId) {
@@ -597,7 +630,8 @@ export async function createShortLink(
     bucket.bucketId,
     `${SHORTLINKS_PREFIX}${shortCode}.json`,
     'application/json',
-    payload
+    payload,
+    { file_id: fileId }
   );
 
   if (buildPrefix) {
