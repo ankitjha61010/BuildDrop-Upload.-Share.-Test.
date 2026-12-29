@@ -5,6 +5,7 @@ import { getOrCreateUserId } from '../utils/userId';
 
 export const MAX_FILE_SIZE_BYTES = 12 * 1024 * 1024 * 1024; // 12 GB exactly
 export const CHUNK_SIZE = 8 * 1024 * 1024; // 8 MB chunk size (>= 5 MB minimum for B2 large file parts)
+export const MAX_CONCURRENT_PARTS = 4; // Parallel B2 part upload streams
 export const EXPIRATION_DURATION_MS = 30 * 24 * 60 * 60 * 1000; // 1 Month (30 days / 720 hours) in milliseconds
 const MAX_CLIENT_PARSE_BYTES = 250 * 1024 * 1024; // 250 MB
 
@@ -56,11 +57,13 @@ export class ResumableUploader {
   private b2FileName: string = '';
   private fileInfo: Record<string, string> = {};
   private partSha1Array: string[] = [];
+  private completedParts: Set<number> = new Set();
+  private partLoadedBytes: Map<number, number> = new Map();
   private isPaused: boolean = false;
   private isCancelled: boolean = false;
   private currentByte: number = 0;
   private speedTracker: TransferSpeedTracker = new TransferSpeedTracker();
-  private currentXHR: XMLHttpRequest | null = null;
+  private activeXHRs: Set<XMLHttpRequest> = new Set();
 
   private extractedMeta: {
     appName?: string;
@@ -104,6 +107,9 @@ export class ResumableUploader {
     this.isCancelled = false;
     this.isPaused = false;
     this.partSha1Array = [];
+    this.completedParts.clear();
+    this.partLoadedBytes.clear();
+    this.activeXHRs.clear();
     this.notifyProgress('preparing', 0, 0, 0, 0);
 
     // Extract app logo, name, bundleId, version, buildNumber client-side (skip huge files to prevent mobile OOM)
@@ -294,7 +300,10 @@ export class ResumableUploader {
           }
         }
 
-        const result = await this.sendPostWithXHR(this.file, headers, 0);
+        const result = await this.sendPostWithXHR(this.uploadUrl!, this.file, headers, (loaded) => {
+          this.currentByte = Math.min(this.file.size, loaded);
+          this.updateMetrics(this.currentByte);
+        });
         if (result.status === 200) {
           const b2File = JSON.parse(result.response);
           return await this.completeUpload({
@@ -324,76 +333,140 @@ export class ResumableUploader {
     throw new Error('Single-part upload failed after retries.');
   }
 
+  private getTotalUploadedBytes(): number {
+    let total = 0;
+    for (const bytes of this.partLoadedBytes.values()) {
+      total += bytes;
+    }
+    return Math.min(this.file.size, total);
+  }
+
+  private async fetchUploadPartCredentials(): Promise<{ uploadUrl: string; uploadAuthToken: string }> {
+    const data = await fetchJson<{ uploadUrl: string; uploadAuthToken: string }>(
+      '/api/upload-part-url',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fileId: this.b2FileId }),
+      },
+      'Allocating parallel upload stream'
+    );
+    if (!data.uploadUrl || !data.uploadAuthToken) {
+      throw new Error('Failed to obtain Backblaze B2 upload part URL.');
+    }
+    return data;
+  }
+
   private async uploadNextChunks(): Promise<VideoMetadata> {
-    while (this.currentByte < this.file.size) {
-      if (this.isCancelled) {
-        this.notifyProgress('cancelled', 0, this.currentByte, 0, 0);
-        throw new Error('Upload was cancelled.');
-      }
+    const totalParts = Math.ceil(this.file.size / CHUNK_SIZE);
+    if (this.partSha1Array.length !== totalParts) {
+      this.partSha1Array = new Array(totalParts).fill('');
+    }
 
-      if (this.isPaused) {
-        this.notifyProgress('paused', this.calculatePercent(), this.currentByte, 0, 0);
-        return new Promise((resolve, reject) => {
-          const checkInterval = setInterval(() => {
-            if (this.isCancelled) {
-              clearInterval(checkInterval);
-              reject(new Error('Upload was cancelled.'));
-            } else if (!this.isPaused) {
-              clearInterval(checkInterval);
-              this.uploadNextChunks().then(resolve).catch(reject);
-            }
-          }, 300);
-        });
-      }
-
-      const partNumber = this.partSha1Array.length + 1;
-      const chunkStart = this.currentByte;
-      const chunkEnd = Math.min(chunkStart + CHUNK_SIZE, this.file.size);
-      const chunk = this.file.slice(chunkStart, chunkEnd);
-      const chunkSha1 = await computeBlobSha1Hex(chunk);
-
-      let chunkUploaded = false;
-      let retries = 0;
-      const maxRetries = 5;
-
-      while (!chunkUploaded && retries < maxRetries) {
-        if (this.isCancelled || this.isPaused) break;
-        try {
-          const result = await this.sendPostWithXHR(
-            chunk,
-            {
-              Authorization: this.uploadAuthToken!,
-              'X-Bz-Part-Number': String(partNumber),
-              'X-Bz-Content-Sha1': chunkSha1,
-            },
-            chunkStart
-          );
-
-          if (result.status === 200) {
-            this.partSha1Array.push(chunkSha1);
-            this.currentByte = chunkEnd;
-            this.updateMetrics(this.currentByte);
-            chunkUploaded = true;
-          } else if (result.status === 507 || /cap_exceeded|storage|quota/i.test(result.response)) {
-            throw new Error('Backblaze B2 storage limit reached. Please try again later.');
-          } else {
-            throw new Error(`Backblaze B2 part upload failed: HTTP ${result.status}`);
-          }
-        } catch (err: any) {
-          retries++;
-          if (retries >= maxRetries) {
-            this.notifyProgress('failed', this.calculatePercent(), this.currentByte, 0, 0, err.message);
-            throw err;
-          }
-          await new Promise((r) => setTimeout(r, Math.min(1000 * Math.pow(2, retries), 8000)));
-          await this.refreshUploadPartUrl();
-        }
+    const pendingParts: Array<{ partNumber: number; start: number; end: number }> = [];
+    for (let i = 0; i < totalParts; i++) {
+      const partNumber = i + 1;
+      if (!this.completedParts.has(partNumber)) {
+        const start = i * CHUNK_SIZE;
+        const end = Math.min(start + CHUNK_SIZE, this.file.size);
+        pendingParts.push({ partNumber, start, end });
       }
     }
+
+    const workerCount = Math.min(MAX_CONCURRENT_PARTS, Math.max(1, pendingParts.length));
+    let queueIndex = 0;
+
+    const runWorker = async (workerIdx: number): Promise<void> => {
+      let workerUrl = workerIdx === 0 ? this.uploadUrl : null;
+      let workerToken = workerIdx === 0 ? this.uploadAuthToken : null;
+
+      while (queueIndex < pendingParts.length) {
+        if (this.isCancelled || this.isPaused) return;
+
+        const part = pendingParts[queueIndex++];
+        if (!part) return;
+
+        const chunk = this.file.slice(part.start, part.end);
+        const chunkSha1 = await computeBlobSha1Hex(chunk);
+
+        let chunkUploaded = false;
+        let retries = 0;
+        const maxRetries = 5;
+
+        while (!chunkUploaded && retries < maxRetries) {
+          if (this.isCancelled || this.isPaused) return;
+
+          try {
+            if (!workerUrl || !workerToken) {
+              const creds = await this.fetchUploadPartCredentials();
+              workerUrl = creds.uploadUrl;
+              workerToken = creds.uploadAuthToken;
+            }
+
+            const result = await this.sendPostWithXHR(
+              workerUrl,
+              chunk,
+              {
+                Authorization: workerToken,
+                'X-Bz-Part-Number': String(part.partNumber),
+                'X-Bz-Content-Sha1': chunkSha1,
+              },
+              (loaded) => {
+                this.partLoadedBytes.set(part.partNumber, Math.min(chunk.size, loaded));
+                this.currentByte = this.getTotalUploadedBytes();
+                this.updateMetrics(this.currentByte);
+              }
+            );
+
+            if (result.status === 200) {
+              this.partSha1Array[part.partNumber - 1] = chunkSha1;
+              this.completedParts.add(part.partNumber);
+              this.partLoadedBytes.set(part.partNumber, chunk.size);
+              this.currentByte = this.getTotalUploadedBytes();
+              this.updateMetrics(this.currentByte);
+              chunkUploaded = true;
+            } else if (result.status === 507 || /cap_exceeded|storage|quota/i.test(result.response)) {
+              throw new Error('Backblaze B2 storage limit reached. Please try again later.');
+            } else {
+              throw new Error(`Backblaze B2 part upload failed: HTTP ${result.status}`);
+            }
+          } catch (err: any) {
+            if (this.isCancelled || this.isPaused) return;
+            retries++;
+            this.partLoadedBytes.set(part.partNumber, 0);
+            workerUrl = null;
+            workerToken = null;
+
+            if (retries >= maxRetries) {
+              this.notifyProgress('failed', this.calculatePercent(), this.currentByte, 0, 0, err.message);
+              throw err;
+            }
+            await new Promise((r) => setTimeout(r, Math.min(1000 * Math.pow(2, retries), 8000)));
+          }
+        }
+      }
+    };
+
+    await Promise.all(Array.from({ length: workerCount }, (_, idx) => runWorker(idx)));
 
     if (this.isCancelled) {
       this.notifyProgress('cancelled', 0, this.currentByte, 0, 0);
       throw new Error('Upload was cancelled.');
+    }
+
+    if (this.isPaused) {
+      this.notifyProgress('paused', this.calculatePercent(), this.currentByte, 0, 0);
+      return new Promise((resolve, reject) => {
+        const checkInterval = setInterval(() => {
+          if (this.isCancelled) {
+            clearInterval(checkInterval);
+            reject(new Error('Upload was cancelled.'));
+          } else if (!this.isPaused) {
+            clearInterval(checkInterval);
+            this.uploadNextChunks().then(resolve).catch(reject);
+          }
+        }, 300);
+      });
     }
 
     const fileData = await fetchJson<any>(
@@ -410,27 +483,6 @@ export class ResumableUploader {
     );
 
     return await this.completeUpload(fileData);
-  }
-
-  private async refreshUploadPartUrl(): Promise<void> {
-    if (!this.b2FileId) return;
-    try {
-      const data = await fetchJson<{ uploadUrl: string; uploadAuthToken: string }>(
-        '/api/upload-part-url',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ fileId: this.b2FileId }),
-        },
-        'Refreshing upload URL'
-      );
-      if (data.uploadUrl && data.uploadAuthToken) {
-        this.uploadUrl = data.uploadUrl;
-        this.uploadAuthToken = data.uploadAuthToken;
-      }
-    } catch {
-      // Keep existing uploadUrl if refresh fails
-    }
   }
 
   private async completeUpload(fileData: any): Promise<VideoMetadata> {
@@ -499,40 +551,40 @@ export class ResumableUploader {
   }
 
   private sendPostWithXHR(
+    targetUrl: string,
     body: Blob,
     headers: Record<string, string>,
-    startOffset: number
+    onUploadProgress: (loadedBytes: number) => void
   ): Promise<{ status: number; response: string }> {
     return new Promise((resolve, reject) => {
-      if (!this.uploadUrl) return reject(new Error('Missing Backblaze B2 upload URL'));
+      if (!targetUrl) return reject(new Error('Missing Backblaze B2 upload URL'));
 
       const xhr = new XMLHttpRequest();
-      this.currentXHR = xhr;
+      this.activeXHRs.add(xhr);
 
-      xhr.open('POST', this.uploadUrl, true);
+      xhr.open('POST', targetUrl, true);
       for (const [key, value] of Object.entries(headers)) {
         xhr.setRequestHeader(key, value);
       }
 
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable) {
-          const currentLoaded = Math.min(this.file.size, startOffset + e.loaded);
-          this.updateMetrics(currentLoaded);
+          onUploadProgress(e.loaded);
         }
       };
 
       xhr.onload = () => {
-        this.currentXHR = null;
+        this.activeXHRs.delete(xhr);
         resolve({ status: xhr.status, response: xhr.responseText });
       };
 
       xhr.onerror = () => {
-        this.currentXHR = null;
+        this.activeXHRs.delete(xhr);
         reject(new Error('Network connectivity issue while transmitting chunk. Retrying...'));
       };
 
       xhr.onabort = () => {
-        this.currentXHR = null;
+        this.activeXHRs.delete(xhr);
         reject(new Error('Chunk request aborted.'));
       };
 
@@ -572,12 +624,16 @@ export class ResumableUploader {
     }
   }
 
+  private abortAllActiveXHRs(): void {
+    for (const xhr of this.activeXHRs) {
+      xhr.abort();
+    }
+    this.activeXHRs.clear();
+  }
+
   public pause(): void {
     this.isPaused = true;
-    if (this.currentXHR) {
-      this.currentXHR.abort();
-      this.currentXHR = null;
-    }
+    this.abortAllActiveXHRs();
     this.notifyProgress('paused', this.calculatePercent(), this.currentByte, 0, 0);
   }
 
@@ -591,10 +647,7 @@ export class ResumableUploader {
   public cancel(): void {
     this.isCancelled = true;
     this.isPaused = false;
-    if (this.currentXHR) {
-      this.currentXHR.abort();
-      this.currentXHR = null;
-    }
+    this.abortAllActiveXHRs();
     this.notifyProgress('cancelled', 0, 0, 0, 0);
   }
 }

@@ -142,9 +142,34 @@ export async function resolveB2Bucket(auth: B2AuthContext): Promise<B2BucketInfo
   }
 
   if (auth.allowed?.bucketId) {
+    let resolvedName = auth.allowed.bucketName || getEnv('B2_BUCKET_NAME', false) || '';
+    if (!resolvedName) {
+      try {
+        const listRes = await fetch(`${auth.apiUrl}/b2api/v2/b2_list_buckets`, {
+          method: 'POST',
+          headers: {
+            Authorization: auth.authorizationToken,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            accountId: auth.accountId,
+            bucketId: auth.allowed.bucketId,
+          }),
+        });
+        if (listRes.ok) {
+          const listData = await listRes.json();
+          const match = (listData.buckets || []).find((b: any) => b.bucketId === auth.allowed?.bucketId);
+          if (match?.bucketName) {
+            resolvedName = match.bucketName;
+          }
+        }
+      } catch {
+        // Ignore if key lacks listBuckets capability
+      }
+    }
     const info: B2BucketInfo = {
       bucketId: auth.allowed.bucketId,
-      bucketName: auth.allowed.bucketName || getEnv('B2_BUCKET_NAME', false) || 'builddrop-uploads',
+      bucketName: resolvedName,
     };
     cachedBucket = { info, expiresAt: Date.now() + 12 * 60 * 60 * 1000 };
     return info;

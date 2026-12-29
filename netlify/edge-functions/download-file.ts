@@ -1,13 +1,19 @@
-// Streams a Backblaze B2 file's bytes through our own domain with full Range support
-// for iOS OTA installs (.ipa), video streaming, and mobile downloads.
+// Redirects downloads directly to a short-lived signed Backblaze B2 URL (bypassing the edge
+// proxy bottleneck for full native download speed + Range support), with streaming fallback.
 import type { Config } from '@netlify/edge-functions';
-import { getB2Auth } from '../lib/b2Auth.ts';
+import {
+  getB2Auth,
+  resolveB2Bucket,
+  b2GetFileInfo,
+  encodeB2FileNameHeader,
+} from '../lib/b2Auth.ts';
 
 export default async (request: Request) => {
   try {
     const url = new URL(request.url);
     const fileId = url.searchParams.get('id');
     const requestedName = url.searchParams.get('name') || 'download';
+    const isInline = url.searchParams.get('inline') === '1';
 
     if (!fileId) {
       return new Response('Missing id', { status: 400 });
@@ -21,6 +27,60 @@ export default async (request: Request) => {
       return new Response('Server not configured', { status: 500 });
     }
 
+    const asciiName = requestedName.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, "'");
+    const contentDisposition = isInline
+      ? 'inline'
+      : `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(requestedName)}`;
+
+    // Try direct signed Backblaze B2 download redirect so bytes don't double-hop through Netlify Edge
+    try {
+      const [file, bucket] = await Promise.all([
+        b2GetFileInfo(auth, fileId),
+        resolveB2Bucket(auth),
+      ]);
+
+      if (!file || file.action === 'hide') {
+        return new Response('File not found', { status: 404 });
+      }
+
+      if (bucket.bucketName) {
+        const authRes = await fetch(`${auth.apiUrl}/b2api/v2/b2_get_download_authorization`, {
+          method: 'POST',
+          headers: {
+            Authorization: auth.authorizationToken,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            bucketId: bucket.bucketId,
+            fileNamePrefix: file.fileName,
+            validDurationInSeconds: 3600,
+            b2ContentDisposition: contentDisposition,
+          }),
+        });
+
+        if (authRes.ok) {
+          const authData = await authRes.json();
+          if (authData?.authorizationToken) {
+            const directUrl =
+              `${auth.downloadUrl}/file/${encodeURIComponent(bucket.bucketName)}/${encodeB2FileNameHeader(file.fileName)}` +
+              `?Authorization=${encodeURIComponent(authData.authorizationToken)}` +
+              `&b2ContentDisposition=${encodeURIComponent(contentDisposition)}`;
+
+            return new Response(null, {
+              status: 302,
+              headers: {
+                Location: directUrl,
+                'Cache-Control': 'private, max-age=300',
+              },
+            });
+          }
+        }
+      }
+    } catch (redirectErr) {
+      console.warn('[DownloadFile] Direct B2 redirect failed, falling back to proxy:', redirectErr);
+    }
+
+    // Fallback: stream through Edge Function if direct signed URL generation fails
     const b2Headers: Record<string, string> = {
       Authorization: auth.authorizationToken,
     };
@@ -45,10 +105,6 @@ export default async (request: Request) => {
     }
 
     const length = b2Res.headers.get('Content-Length');
-    const responseBody: ReadableStream = b2Res.body;
-
-    const isInline = url.searchParams.get('inline') === '1';
-    const asciiName = requestedName.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, "'");
     const headers = new Headers();
 
     let contentType = b2Res.headers.get('Content-Type') || 'application/octet-stream';
@@ -56,7 +112,6 @@ export default async (request: Request) => {
       contentType = 'image/png';
     }
     headers.set('Content-Type', contentType);
-
     if (length) headers.set('Content-Length', length);
 
     const contentRange = b2Res.headers.get('Content-Range');
@@ -65,17 +120,10 @@ export default async (request: Request) => {
     const acceptRanges = b2Res.headers.get('Accept-Ranges');
     if (acceptRanges) headers.set('Accept-Ranges', acceptRanges);
 
-    if (isInline) {
-      headers.set('Content-Disposition', 'inline');
-    } else {
-      headers.set(
-        'Content-Disposition',
-        `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(requestedName)}`
-      );
-    }
+    headers.set('Content-Disposition', contentDisposition);
     headers.set('Cache-Control', 'public, max-age=86400');
 
-    return new Response(responseBody, { status: b2Res.status, headers });
+    return new Response(b2Res.body, { status: b2Res.status, headers });
   } catch (err: any) {
     console.error('[DownloadFile] Edge function exception:', err);
     return new Response(err?.message || 'Internal Edge Function Error', { status: 500 });
